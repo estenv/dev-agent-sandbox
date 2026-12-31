@@ -1,0 +1,80 @@
+#!/usr/local/bin/python3 -I
+"""Seed the stock .NET SDK without replacing anything in a restored workspace."""
+
+import ctypes
+import errno
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+
+ROOT = Path("/sandbox/.local/share/dotnet")
+SEED = Path("/usr/local/lib/openshell-dev-sb/dotnet-seed")
+
+
+def machine(executable):
+    result = subprocess.run(["/usr/bin/readelf", "-h", executable], check=True, text=True,
+                            stdout=subprocess.PIPE, env={**os.environ, "LC_ALL": "C"})
+    for line in result.stdout.splitlines():
+        if line.strip().startswith("Machine:"):
+            return line.split(":", 1)[1].strip()
+    raise ValueError(f"Could not determine the executable architecture of {executable}.")
+
+
+def check_installation(root, version=None):
+    host = root / "dotnet"
+    if root.is_symlink() or host.is_symlink() or not host.is_file() or not os.access(host, os.X_OK):
+        raise ValueError(f"{root} is not a complete .NET installation directory with a regular executable host.")
+    installed, native = machine(host), machine("/usr/bin/readelf")
+    if installed != native:
+        raise ValueError(f"{root} targets {installed}, but this image targets {native}. "
+                         "Use a matching image or move the installation aside before retrying.")
+
+    with TemporaryDirectory(prefix="dotnet-check-") as profile:
+        options = dict(cwd=profile, env={**os.environ, "DOTNET_CLI_HOME": profile, "DOTNET_ROOT": str(root)},
+                       check=True, text=True, stdout=subprocess.PIPE)
+        sdks = subprocess.run([host, "--list-sdks"], **options).stdout.splitlines()
+        versions = [line.split()[0] for line in sdks if line.strip()]
+        if not versions:
+            raise ValueError(f"No .NET SDK found in {root}.")
+        if version is not None and version not in versions:
+            raise ValueError(f"The staged .NET SDK {version} was not found in {root}.")
+        version = version or versions[-1]
+        (Path(profile) / "global.json").write_text(json.dumps({"sdk": {"version": version, "rollForward": "disable"}}))
+        if subprocess.run([host, "--version"], **options).stdout.strip() != version:
+            raise ValueError(f"Could not run .NET SDK {version} in {root}.")
+
+
+def install():
+    for parent in (ROOT.parent.parent, ROOT.parent):
+        if parent.is_symlink():
+            raise ValueError(f"Refusing to follow the workspace symlink {parent} while provisioning .NET.")
+        parent.mkdir(exist_ok=True)
+    if ROOT.exists() or ROOT.is_symlink():
+        check_installation(ROOT)
+        return
+
+    with TemporaryDirectory(prefix=".dotnet-seed-", dir=ROOT.parent) as stage:
+        sdk = Path(stage) / "dotnet"
+        sdk.mkdir()
+        subprocess.run(["/usr/bin/tar", "-xzf", SEED / "sdk.tar.gz", "--no-same-owner", "-C", sdk], check=True)
+        check_installation(sdk, (SEED / "version").read_text().strip())
+        # Linux RENAME_NOREPLACE cannot clobber even an empty directory created concurrently.
+        renameat2 = ctypes.CDLL(None, use_errno=True).renameat2
+        at_fdcwd, rename_noreplace = -100, 1
+        if renameat2(at_fdcwd, os.fsencode(sdk), at_fdcwd, os.fsencode(ROOT), rename_noreplace) != 0:
+            error = ctypes.get_errno()
+            if error != errno.EEXIST:
+                raise OSError(error, os.strerror(error), str(ROOT))
+            check_installation(ROOT)
+
+
+if __name__ == "__main__":
+    try:
+        install()
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"Cannot provision .NET in {ROOT}: {error}", file=sys.stderr)
+        sys.exit(1)

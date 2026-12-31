@@ -1,0 +1,45 @@
+{
+  "id": "pi",
+  "order": 20,
+  "group": "Coding agents",
+  "label": "Pi",
+  "help": "Pi coding agent.",
+  "install": {
+    "command": [
+      "if ! command -v pi >/dev/null 2>&1; then",
+      "    npm install --global --ignore-scripts @earendil-works/pi-coding-agent@1.8.0",
+      "fi",
+      "pi --version || { echo \"pi is installed but cannot run. Repair pi and retry.\" >&2; exit 1; }"
+    ],
+    "timeout": 180
+  },
+  "seed_files": [
+    {
+      "source": "settings.json",
+      "target": "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/settings.json",
+      "mode": "json-merge"
+    }
+  ],
+  "policy": {
+    "network_policies": {
+      "pi_catalog_and_version_read": {
+        "endpoints": [
+          {
+            "host": "pi.dev",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {"allow": {"method": "GET", "path": "/api/latest-version"}},
+              {"allow": {"method": "GET", "path": "/api/models/providers/github-copilot"}}
+            ]
+          }
+        ],
+        "binaries": [
+          {"path": "/usr/local/lib/openshell-dev-sb/node/bin/node"},
+          {"path": "/sandbox/.local/share/vite-plus/js_runtime/node/*/bin/node"}
+        ]
+      }
+    }
+  }
+}

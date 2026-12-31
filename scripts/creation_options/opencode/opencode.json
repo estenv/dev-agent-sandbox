@@ -1,0 +1,12 @@
+{
+  "update": "notify",
+  "share": "disabled",
+  "websearch": false,
+  "permissions": [
+    { "action": "webfetch", "resource": "*", "effect": "deny" }
+  ],
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "github-copilot", "effect": "allow" }
+  ]
+}

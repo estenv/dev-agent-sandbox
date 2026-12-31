@@ -1,0 +1,12 @@
+#!/bin/sh
+# Copy the image-staged Herdr binary to ~/.local/bin/herdr (where host `herdr --remote` looks
+# and `herdr update` replaces it); keep an existing copy.
+set -eu
+
+bin="$HOME/.local/bin"
+if [ ! -e "$bin/herdr" ] && [ ! -L "$bin/herdr" ]; then
+    mkdir -p -- "$bin"
+    install -m 0755 /usr/local/lib/openshell-dev-sb/herdr "$bin/.herdr.tmp"
+    mv -f -- "$bin/.herdr.tmp" "$bin/herdr"
+fi
+"$bin/herdr" --version

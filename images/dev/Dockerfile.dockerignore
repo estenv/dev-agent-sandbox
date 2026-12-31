@@ -1,0 +1,10 @@
+**
+!images/
+!images/dev/
+!images/dev/Dockerfile
+!images/dev/install-dotnet
+!images/dev/install-release.bash
+!images/dev/install-toolchains.sh
+!images/dev/install-uv
+!images/dev/keyring-bus.conf
+!images/dev/keyring-service

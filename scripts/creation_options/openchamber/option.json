@@ -1,0 +1,54 @@
+{
+  "id": "openchamber",
+  "order": 55,
+  "group": "Host integrations",
+  "label": "OpenChamber",
+  "help": "OpenChamber browser and desktop UI for OpenCode.",
+  "depends": ["opencode"],
+  "env": {
+    "OPENCODE_BINARY": "/sandbox/.local/bin/opencode",
+    "OPENCHAMBER_PUSH_RELAY_DISABLED": "true"
+  },
+  "install": {
+    "command": [
+      "if ! command -v openchamber >/dev/null 2>&1; then",
+      "    npm install --global @openchamber/web@2.10.2",
+      "fi",
+      "openchamber --version || { echo \"openchamber is installed but cannot run. Repair openchamber and retry.\" >&2; exit 1; }"
+    ],
+    "timeout": 300
+  },
+  "seed_files": [
+    {
+      "source": "settings.json",
+      "target": "${OPENCHAMBER_DATA_DIR:-$HOME/.config/openchamber}/settings.json",
+      "mode": "json-merge"
+    }
+  ],
+  "serve": {
+    "command": ["openchamber", "serve", "--foreground", "--host", "127.0.0.1", "--port", "3000"],
+    "port": 3000
+  },
+  "policy": {
+    "network_policies": {
+      "openchamber_updates": {
+        "endpoints": [
+          {
+            "host": "api.openchamber.dev",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {"allow": {"method": "GET", "path": "/v1/changelog/full"}},
+              {"allow": {"method": "POST", "path": "/v1/update/check"}}
+            ]
+          }
+        ],
+        "binaries": [
+          {"path": "/usr/local/lib/openshell-dev-sb/node/bin/node"},
+          {"path": "/sandbox/.local/share/vite-plus/js_runtime/node/*/bin/node"}
+        ]
+      }
+    }
+  }
+}

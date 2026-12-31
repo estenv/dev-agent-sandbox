@@ -1,0 +1,57 @@
+{
+  "id": "omp",
+  "order": 10,
+  "group": "Coding agents",
+  "label": "Oh My Pi",
+  "help": "Oh My Pi coding agent.",
+  "depends": [
+    "bun"
+  ],
+  "install": {
+    "command": [
+      "if ! command -v omp >/dev/null 2>&1; then",
+      "    npm install --global --ignore-scripts @oh-my-pi/pi-coding-agent@19.4.8",
+      "fi",
+      "omp --version || { echo \"omp is installed but cannot run. Repair omp and retry.\" >&2; exit 1; }"
+    ],
+    "timeout": 180
+  },
+  "seed_files": [
+    {
+      "source": "config.yml",
+      "target": "$HOME/.omp/agent/config.yml",
+      "mode": "create-if-missing"
+    }
+  ],
+  "env": {
+    "PI_AUTO_QA": "0",
+    "OTEL_SDK_DISABLED": "true"
+  },
+  "policy": {
+    "network_policies": {
+      "omp_catalog_read": {
+        "endpoints": [
+          {
+            "host": "catalog.stencil.so",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/models.json.zstd"
+                }
+              }
+            ]
+          }
+        ],
+        "binaries": [
+          {
+            "path": "/sandbox/.local/lib/node_modules/bun/bin/bun.exe"
+          }
+        ]
+      }
+    }
+  }
+}

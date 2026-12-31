@@ -1,0 +1,78 @@
+{
+  "id": "herdr-cli",
+  "order": 60,
+  "group": "Host integrations",
+  "label": "Herdr CLI",
+  "help": "Herdr terminal server.",
+  "install": {
+    "timeout": 60
+  },
+  "seed_files": [
+    {
+      "source": "herdr.toml",
+      "target": "${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml",
+      "mode": "create-if-missing"
+    }
+  ],
+  "policy": {
+    "network_policies": {
+      "herdr_release_read": {
+        "endpoints": [
+          {
+            "host": "herdr.dev",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/latest.json"
+                }
+              },
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/agent-detection/**"
+                }
+              }
+            ]
+          },
+          {
+            "host": "github.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/herdrdev/herdr/releases/download/v*/herdr-linux-*"
+                }
+              }
+            ]
+          },
+          {
+            "host": "release-assets.githubusercontent.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/github-production-release-asset/1193909050/*"
+                }
+              }
+            ]
+          }
+        ],
+        "binaries": [
+          {
+            "path": "/usr/bin/curl"
+          }
+        ]
+      }
+    }
+  }
+}

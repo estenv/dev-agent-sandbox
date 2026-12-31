@@ -1,0 +1,11 @@
+{
+  "id": "host-login",
+  "order": 46,
+  "group": "Runtimes & CLI",
+  "label": "Host sign-in for Azure and GitHub",
+  "help": "Use the Azure CLI and GitHub CLI sign-ins from your computer. Tokens stay outside the sandbox.",
+  "env": {
+    "IDENTITY_ENDPOINT": "http://127.0.0.1:18474/token",
+    "IDENTITY_HEADER": "openshell-dev-sb"
+  }
+}

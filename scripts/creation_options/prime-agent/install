@@ -1,0 +1,27 @@
+#!/bin/sh
+# Install the image-bundled Prime Agent release with the vendor's own
+# installer (--archive mode: no download), so the layout matches what
+# `prime-agent update` later replaces: ~/.local/share/prime-agent/prime-agent
+# behind the ~/.local/bin/prime-agent launcher.
+set -eu
+assets=/usr/local/lib/openshell-dev-sb/prime-agent
+bin="$HOME/.local/bin"
+export PATH="$bin:$PATH"
+
+# Keep an existing (possibly user-updated) install on retries and restores.
+if [ -x "$HOME/.local/share/prime-agent/prime-agent" ] && [ -x "$bin/prime-agent" ]; then
+    exit 0
+fi
+set -- "$assets"/prime-agent-*-linux-*.tar.gz
+if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+    printf 'Expected one prime-agent-*-linux-*.tar.gz in %s\n' "$assets" >&2
+    exit 1
+fi
+archive=$1
+stage=$(mktemp -d "$HOME/.prime-agent-install.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+tar -xzf "$archive" -C "$stage" install.sh
+# The vendor installer also pre-warms the Python kernel (uv-managed Python
+# 3.11+ and PyPI packages); that step is best-effort and retried on first use.
+PRIME_AGENT_RUST_PREFIX="$HOME/.local" sh "$stage/install.sh" --archive "$archive"
+"$bin/prime-agent" --version

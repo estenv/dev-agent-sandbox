@@ -1,0 +1,30 @@
+{
+  "id": "herdr-app",
+  "order": 65,
+  "group": "Host integrations",
+  "label": "Herdr App",
+  "help": "Herdr Core for the Herdr desktop app.",
+  "install": {
+    "timeout": 60
+  },
+  "policy": {
+    "network_policies": {
+      "herdr_core_release_read": {
+        "endpoints": [
+          {
+            "host": "releases.herdr.dev",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "access": "read-only"
+          }
+        ],
+        "binaries": [
+          {
+            "path": "/usr/bin/curl"
+          }
+        ]
+      }
+    }
+  }
+}

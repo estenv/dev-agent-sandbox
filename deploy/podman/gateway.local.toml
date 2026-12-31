@@ -1,0 +1,23 @@
+[openshell]
+version = 2
+
+[openshell.gateway]
+bind_address = "0.0.0.0:17673"
+health_bind_address = "127.0.0.1:17672"
+compute_driver = "podman"
+enable_gateway_service_routing = false
+enable_loopback_service_http = false
+
+[openshell.gateway.auth]
+allow_unauthenticated_users = false
+
+[openshell.drivers.podman]
+socket_path = "/var/run/podman.sock"
+grpc_endpoint = "https://127.0.0.1:17673"
+sandbox_runtime_image = "quay.io/ai-openshell/sandbox@sha256:df6123b3de3b546e669165facec25e66fd949da08ba458effb90e48746f20362"
+supervisor_image = "quay.io/ai-openshell/supervisor@sha256:3750e2cb0dfda4b7985cec1e3975520174483b42561517a6971d838c1f47916f"
+image_pull_policy = "if_not_present"
+default_image = "openshell-dev-sb-dev:local"
+allow_driver_config = false
+enable_bind_mounts = false
+app_armor_profile = "Unconfined"

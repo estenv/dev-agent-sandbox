@@ -1,0 +1,30 @@
+{
+  "id": "paseo",
+  "order": 75,
+  "group": "Host integrations",
+  "label": "Paseo",
+  "help": "Paseo browser and desktop UI for coding agents.",
+  "env": {
+    "PASEO_LISTEN": "127.0.0.1:6767"
+  },
+  "install": {
+    "command": [
+      "if ! command -v paseo >/dev/null 2>&1; then",
+      "    npm install --global @getpaseo/cli@0.21.5",
+      "fi",
+      "paseo --version || { echo \"paseo is installed but cannot run. Repair paseo and retry.\" >&2; exit 1; }"
+    ],
+    "timeout": 300
+  },
+  "seed_files": [
+    {
+      "source": "config.json",
+      "target": "${PASEO_HOME:-$HOME/.paseo}/config.json",
+      "mode": "json-merge"
+    }
+  ],
+  "serve": {
+    "command": ["paseo", "daemon", "run"],
+    "port": 6767
+  }
+}

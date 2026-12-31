@@ -1,0 +1,11 @@
+#!/bin/sh
+# Install a user-owned uv into ~/.local/bin from the image-staged release with
+# uv's own installer (no download; writes the receipt `uv self update` needs).
+# Keep an existing (possibly updated) uv on retries.
+set -eu
+bin="$HOME/.local/bin"
+[ -e "$bin/uv" ] || [ -L "$bin/uv" ] && exit 0
+assets=/usr/local/lib/openshell-dev-sb/uv
+UV_DOWNLOAD_URL="file://$assets" UV_INSTALL_DIR="$bin" UV_NO_MODIFY_PATH=1 \
+    sh "$assets/uv-installer.sh" --quiet
+"$bin/uv" --version

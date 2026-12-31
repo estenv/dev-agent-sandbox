@@ -1,0 +1,146 @@
+{
+  "id": "opencode",
+  "order": 30,
+  "group": "Coding agents",
+  "label": "OpenCode",
+  "help": "OpenCode coding agent.",
+  "env": {
+    "OPENCODE_DISABLE_FREE_MODELS": "1"
+  },
+  "serve": {
+    "command": ["env", "OPENCODE_PASSWORD=opencode", "opencode", "serve", "--hostname", "127.0.0.1", "--port", "4096"],
+    "port": 4096
+  },
+  "install": {
+    "command": [
+      "if ! command -v opencode >/dev/null 2>&1; then",
+      "    npm install --global --allow-scripts=@opencode/cli @opencode/cli@2.4.5",
+      "fi",
+      "opencode --version || { echo \"opencode is installed but cannot run. Repair opencode and retry.\" >&2; exit 1; }"
+    ],
+    "timeout": 180
+  },
+  "seed_files": [
+    {
+      "source": "opencode.json",
+      "target": "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/opencode.json",
+      "mode": "create-if-missing",
+      "skip_if_exists": [
+        "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/opencode.jsonc"
+      ]
+    }
+  ],
+  "policy": {
+    "network_policies": {
+      "opencode_read": {
+        "endpoints": [
+          {
+            "host": "models.opencode.ai",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/experimental/v2.0/api.json"
+                }
+              }
+            ]
+          },
+          {
+            "host": "opencode.ai",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/update/api/*/*/npm"
+                }
+              }
+            ]
+          },
+          {
+            "host": "github.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/tree-sitter/*/releases/download/**"
+                }
+              },
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/tree-sitter/*/raw/**"
+                }
+              },
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/tree-sitter-grammars/*/releases/download/**"
+                }
+              },
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/tree-sitter-grammars/*/raw/**"
+                }
+              }
+            ]
+          },
+          {
+            "host": "release-assets.githubusercontent.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/github-production-release-asset/**"
+                }
+              }
+            ]
+          },
+          {
+            "host": "raw.githubusercontent.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/tree-sitter/**"
+                }
+              },
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/tree-sitter-grammars/**"
+                }
+              },
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/nvim-treesitter/**"
+                }
+              }
+            ]
+          }
+        ],
+        "binaries": [
+          {
+            "path": "/sandbox/.local/lib/node_modules/@opencode/cli/bin/opencode.exe"
+          }
+        ]
+      }
+    }
+  }
+}

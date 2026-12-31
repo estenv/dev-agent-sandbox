@@ -1,0 +1,7 @@
+{
+  "enableAnalytics": false,
+  "defaultProvider": "github-copilot",
+  "enabledModels": [
+    "github-copilot/*"
+  ]
+}

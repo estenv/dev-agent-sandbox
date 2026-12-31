@@ -1,0 +1,13 @@
+#!/bin/sh
+# Copy the image-staged Herdr Core binary to ~/.local/bin/herdr-core (where the host app looks
+# and `hc update` replaces it) and link `hc` beside it; keep an existing copy.
+set -eu
+
+bin="$HOME/.local/bin"
+mkdir -p -- "$bin"
+if [ ! -e "$bin/herdr-core" ] && [ ! -L "$bin/herdr-core" ]; then
+    install -m 0755 /usr/local/lib/openshell-dev-sb/herdr-core "$bin/.herdr-core.tmp"
+    mv -f -- "$bin/.herdr-core.tmp" "$bin/herdr-core"
+fi
+[ -e "$bin/hc" ] || [ -L "$bin/hc" ] || ln -s herdr-core "$bin/hc"
+"$bin/herdr-core" --version

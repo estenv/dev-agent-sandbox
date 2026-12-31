@@ -1,0 +1,26 @@
+#!/bin/bash
+# Install the image's pinned T3 Code release into ${T3CODE_HOME:-~/.t3}/runtime/versions/VERSION
+# and link ~/.local/bin/t3; `t3 update` handles later updates.
+set -euo pipefail
+
+if (( $# != 0 )); then
+    printf 'Usage: %s\n' "$0" >&2
+    exit 2
+fi
+
+assets=/usr/local/lib/openshell-dev-sb/t3
+verify_release() {
+    test -f "$1/client/index.html"
+    test "$("$1/t3" --version)" = "t3 v$2"
+    printf '%s\n' "$2" > "$1/.install-complete"
+}
+# shellcheck disable=SC1091 # images/dev/install-release.bash
+. /usr/local/libexec/openshell-dev-sb/install-release.bash
+archives=("$assets"/t3-*.tar.gz)
+if (( ${#archives[@]} != 1 )) || [[ ! -f ${archives[0]} ]]; then
+    echo "Expected one t3-*.tar.gz in $assets" >&2
+    exit 1
+fi
+archive=${archives[0]}
+version=${archive#"$assets/t3-"}
+install_release --pinned "${T3CODE_HOME:-$HOME/.t3}/runtime/versions" "$HOME/.local/bin/t3" t3 "${version%.tar.gz}" "$archive"

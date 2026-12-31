@@ -1,0 +1,381 @@
+{
+  "version": 1,
+  "filesystem_policy": {
+    "include_workdir": true,
+    "read_only": [
+      "/bin",
+      "/usr",
+      "/lib",
+      "/proc",
+      "/dev/urandom",
+      "/etc",
+      "/var/log"
+    ],
+    "read_write": [
+      "/tmp",
+      "/var/tmp",
+      "/dev/null",
+      "/dev/tty",
+      "/dev/pts",
+      "/dev/shm"
+    ]
+  },
+  "landlock": {
+    "compatibility": "hard_requirement"
+  },
+  "network_policies": {
+    "nuget_read": {
+      "endpoints": [
+        {
+          "host": "api.nuget.org",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "access": "read-only"
+        }
+      ],
+      "binaries": [
+        { "path": "/**" }
+      ]
+    },
+    "dotnet_sdk_read": {
+      "endpoints": [
+        {
+          "host": "builds.dotnet.microsoft.com",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "rules": [
+            { "allow": { "method": "GET", "path": "/dotnet/scripts/v1/dotnet-install.sh" } },
+            { "allow": { "method": "GET", "path": "/dotnet/Sdk/*/latest.version" } },
+            { "allow": { "method": "GET", "path": "/dotnet/Sdk/*/sdk-productVersion.txt" } }
+          ]
+        },
+        {
+          "host": "builds.dotnet.microsoft.com",
+          "port": 443,
+          "path": "/dotnet/Sdk/*/dotnet-sdk-*-linux-x64.tar.gz",
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "access": "read-only"
+        },
+        {
+          "host": "builds.dotnet.microsoft.com",
+          "port": 443,
+          "path": "/dotnet/Sdk/*/dotnet-sdk-*-linux-arm64.tar.gz",
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "access": "read-only"
+        }
+      ],
+      "binaries": [{ "path": "/usr/bin/curl" }]
+    },
+    "pypi_read": {
+      "endpoints": [
+        {
+          "host": "pypi.org",
+          "port": 443,
+          "path": "/simple/**",
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "access": "read-only"
+        },
+        {
+          "host": "files.pythonhosted.org",
+          "port": 443,
+          "path": "/packages/**",
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "access": "read-only"
+        }
+      ],
+      "binaries": [{ "path": "/**" }]
+    },
+    "astral_read": {
+      "endpoints": [
+        {
+          "host": "releases.astral.sh",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "access": "read-only"
+        },
+        {
+          "host": "astral.sh",
+          "port": 443,
+          "path": "/uv/**",
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "access": "read-only"
+        },
+        {
+          "host": "github.com",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "rules": [
+            {
+              "allow": {
+                "method": "GET",
+                "path": "/astral-sh/uv/releases/download/**"
+              }
+            },
+            {
+              "allow": {
+                "method": "GET",
+                "path": "/astral-sh/uv/releases/latest/download/**"
+              }
+            },
+            {
+              "allow": {
+                "method": "GET",
+                "path": "/astral-sh/python-build-standalone/releases/download/**"
+              }
+            }
+          ]
+        },
+        {
+          "host": "raw.githubusercontent.com",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "rules": [
+            {
+              "allow": {
+                "method": "GET",
+                "path": "/astral-sh/versions/main/v1/*.ndjson"
+              }
+            }
+          ]
+        },
+        {
+          "host": "release-assets.githubusercontent.com",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "rules": [
+            {
+              "allow": {
+                "method": "GET",
+                "path": "/github-production-release-asset/699532645/*"
+              }
+            },
+            {
+              "allow": {
+                "method": "GET",
+                "path": "/github-production-release-asset/162334160/*"
+              }
+            }
+          ]
+        }
+      ],
+      "binaries": [
+        {
+          "path": "/sandbox/.local/bin/uv"
+        },
+        {
+          "path": "/usr/bin/curl"
+        }
+      ]
+    },
+    "npm_read": {
+      "endpoints": [
+        {
+          "host": "registry.npmjs.org",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "access": "read-only",
+          "allow_encoded_slash": true
+        },
+        {
+          "host": "registry.npmjs.org",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "allow_encoded_slash": true,
+          "rules": [
+            {
+              "allow": {
+                "method": "POST",
+                "path": "/-/npm/v1/security/advisories/bulk"
+              }
+            }
+          ]
+        }
+      ],
+      "binaries": [
+        { "path": "/**" }
+      ]
+    },
+    "vite_plus_read": {
+      "endpoints": [
+        {
+          "host": "vite.plus",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "rules": [{ "allow": { "method": "GET", "path": "/" } }]
+        },
+        {
+          "host": "viteplus.dev",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "rules": [
+            { "allow": { "method": "GET", "path": "/install.sh" } },
+            { "allow": { "method": "GET", "path": "/install-legacy.sh" } }
+          ]
+        },
+        {
+          "host": "nodejs.org",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "rules": [
+            { "allow": { "method": "GET", "path": "/dist/**" } },
+            { "allow": { "method": "GET", "path": "/download/release/**" } }
+          ]
+        }
+      ],
+      "binaries": [
+        { "path": "/usr/bin/curl" },
+        { "path": "/sandbox/.local/share/vite-plus/**" },
+        { "path": "/tmp/tmp.*/vp" },
+        { "path": "/usr/local/lib/openshell-dev-sb/node/bin/node" }
+      ]
+    },
+    "github_git_read": {
+      "endpoints": [
+        {
+          "host": "github.com",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "rules": [
+            {
+              "allow": {
+                "method": "GET",
+                "path": "/*/*/info/refs",
+                "query": {
+                  "service": "git-upload-pack"
+                }
+              }
+            },
+            {
+              "allow": {
+                "method": "POST",
+                "path": "/*/*/git-upload-pack"
+              }
+            }
+          ]
+        }
+      ],
+      "binaries": [
+        {
+          "path": "/usr/lib/git-core/git-remote-http"
+        },
+        {
+          "path": "/usr/lib/git-core/git-remote-https"
+        }
+      ]
+    },
+    "github_copilot_cli_read": {
+      "endpoints": [
+        {
+          "host": "api.github.com",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "rules": [
+            {
+              "allow": {
+                "method": "GET",
+                "path": "/repos/github/copilot-cli/releases"
+              }
+            },
+            {
+              "allow": {
+                "method": "GET",
+                "path": "/repos/github/copilot-cli/releases/**"
+              }
+            }
+          ]
+        },
+        {
+          "host": "github.com",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "rules": [
+            {
+              "allow": {
+                "method": "GET",
+                "path": "/github/copilot-cli/releases/download/**"
+              }
+            },
+            {
+              "allow": {
+                "method": "GET",
+                "path": "/github/copilot-cli/releases/latest/download/**"
+              }
+            }
+          ]
+        },
+        {
+          "host": "release-assets.githubusercontent.com",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "rules": [
+            {
+              "allow": {
+                "method": "GET",
+                "path": "/github-production-release-asset/585860664/*"
+              }
+            }
+          ]
+        },
+        {
+          "host": "gh.io",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "rules": [
+            {
+              "allow": {
+                "method": "GET",
+                "path": "/copilot-install"
+              }
+            }
+          ]
+        },
+        {
+          "host": "raw.githubusercontent.com",
+          "port": 443,
+          "protocol": "rest",
+          "enforcement": "enforce",
+          "rules": [
+            {
+              "allow": {
+                "method": "GET",
+                "path": "/github/copilot-cli/refs/heads/main/install.sh"
+              }
+            }
+          ]
+        }
+      ],
+      "binaries": [
+        {
+          "path": "/usr/local/bin/gh"
+        },
+        {
+          "path": "/usr/bin/curl"
+        },
+        {
+          "path": "/sandbox/**/copilot"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "id": "rust",
+  "order": 41,
+  "group": "Runtimes & CLI",
+  "label": "Rust",
+  "help": "Rust toolchain via rustup, with crates.io access.",
+  "install": {
+    "timeout": 600
+  },
+  "policy": {
+    "network_policies": {
+      "rust_read": {
+        "endpoints": [
+          {
+            "host": "sh.rustup.rs",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "access": "read-only"
+          },
+          {
+            "host": "static.rust-lang.org",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "access": "read-only"
+          },
+          {
+            "host": "index.crates.io",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "access": "read-only"
+          },
+          {
+            "host": "static.crates.io",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "access": "read-only"
+          }
+        ],
+        "binaries": [
+          { "path": "/usr/bin/curl" },
+          { "path": "/tmp/**/rustup-init" },
+          { "path": "/sandbox/**/bin/rustup" },
+          { "path": "/sandbox/**/bin/cargo" }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "fail-install",
+  "label": "Fail after writing",
+  "help": "Exercise cleanup of an unpublished workspace.",
+  "forward_ports": [18628],
+  "install": {
+    "timeout": 30,
+    "command": [
+      "touch /sandbox/failed-attempt",
+      "if test -f /sandbox/lifecycle-marker; then cat /sandbox/lifecycle-marker; fi",
+      "if test -f /sandbox/upgrade-marker; then cat /sandbox/upgrade-marker; fi",
+      "echo fixture-install-failed >&2",
+      "exit 1"
+    ]
+  }
+}

@@ -1,0 +1,133 @@
+# Source for setup.svg. Render: d2 --layout=tala docs/images/setup.d2 docs/images/setup.svg
+# Colors: Catppuccin Mocha (accents, plus ~15% accent tints over Base for container fills).
+style.fill: "#1e1e2e"
+
+classes: {
+  # Containers: tinted fill, accent border.
+  host: {style: {fill: "#2e344d"; stroke: "#89b4fa"; font-color: "#cdd6f4"; border-radius: 12}}
+  vm: {style: {fill: "#3f343b"; stroke: "#fab387"; font-color: "#cdd6f4"; border-radius: 12}}
+  os: {style: {fill: "#38324c"; stroke: "#cba6f7"; font-color: "#cdd6f4"; border-radius: 12}}
+  # Boxes: Base fill, border in the accent of the zone they belong to.
+  host-node: {shape: rectangle; style: {fill: "#1e1e2e"; stroke: "#89b4fa"; font-color: "#cdd6f4"; border-radius: 8}}
+  vm-node: {shape: rectangle; style: {fill: "#1e1e2e"; stroke: "#fab387"; font-color: "#cdd6f4"; border-radius: 8}}
+  os-node: {shape: rectangle; style: {fill: "#1e1e2e"; stroke: "#cba6f7"; font-color: "#cdd6f4"; border-radius: 8}}
+  # Egress outcomes: tinted box and arrow in the outcome's color.
+  allowed: {shape: rectangle; style: {fill: "#323c3f"; stroke: "#a6e3a1"; font-color: "#cdd6f4"; border-radius: 8}}
+  denied: {shape: rectangle; style: {fill: "#3e2e40"; stroke: "#f38ba8"; font-color: "#cdd6f4"; border-radius: 8}}
+  link: {style: {stroke: "#7f849c"; font-color: "#a6adc8"}}
+  session: {style: {stroke: "#cba6f7"; stroke-width: 4; font-color: "#cdd6f4"}}
+  invisible: {style: {fill: transparent; stroke: transparent}}
+}
+
+direction: down
+
+windows: Windows Host OS {
+  class: host
+  top: 0
+  left: 0
+  label.near: top-center
+  grid-columns: 2
+  grid-gap: 60
+  side: "" {
+    class: invisible
+    grid-columns: 1
+    grid-gap: 60
+    clients: |md
+      **Your tools**
+
+      terminal · editor · browser
+    | {class: host-node}
+    ps: |md
+      **sandbox.ps1**
+
+      wrapper script: runs commands in the VM,\
+      sets up the Podman machine
+    | {class: host-node}
+  }
+
+  vm: WSL2 (Podman Machine) {
+    class: vm
+    label.near: top-center
+    direction: down
+    launcher: |md
+      **sandbox launcher**
+
+      applies modules · drives CLI
+    | {class: vm-node}
+    cli: |md
+      **OpenShell CLI**
+
+      shell · ssh-proxy · forward
+    | {class: vm-node}
+    podman: |md
+      **Rootless Podman**
+
+      socket
+    | {class: vm-node}
+
+    openshell: OpenShell containers {
+      class: os
+      label.near: top-right
+      direction: left
+      gateway: |md
+        **Gateway**
+
+        published on host loopback only\
+        holds policy
+      | {class: os-node}
+      supervisor: |md
+        **Supervisor**
+
+        host network · no listening ports\
+        enforces policy · proxies egress
+      | {class: os-node}
+      sandbox: |md
+        **Sandbox**
+
+        no network (loopback only)\
+        dev tools · /sandbox workspace
+      | {class: os-node}
+
+      supervisor <-> gateway: "session relay" {class: session}
+      supervisor <-> sandbox: "shell · ports" {class: session}
+    }
+
+    launcher -> cli: drives {class: link}
+    launcher -> podman: starts gateway {class: link}
+    cli <-> openshell.gateway: mTLS {class: session}
+    openshell.gateway -> podman: "only holder\nof the socket" {class: link}
+
+  }
+
+  side.ps -> vm.launcher {class: link}
+  side.clients <-> vm.cli: "shell · localhost ports" {class: session}
+}
+
+# The egress boxes sit just above the OpenShell box, inside the VM for compactness (the traffic
+# really leaves for the internet). Nesting them inside the VM makes tala rearrange it, and d2 draws
+# shapes by nesting depth, so they live in invisible wrappers pinned in place (tala-only absolute
+# positions; re-check after layout changes). The nesting depth keeps them drawn above the VM box.
+egress: "" {
+  class: invisible
+  top: 70
+  left: 1123
+  l2: "" {
+    class: invisible
+    l3: "" {
+      class: invisible
+      grid-columns: 2
+      grid-gap: 40
+      deny: Everything else {class: denied}
+      allow: Approved outbound {class: allowed}
+    }
+  }
+}
+windows.vm.openshell.supervisor -> egress.l2.l3.deny: blocked {
+  class: link
+  style: {stroke: "#f38ba8"; stroke-dash: 3}
+  target-arrowhead.shape: cross
+}
+windows.vm.openshell.supervisor -> egress.l2.l3.allow {
+  class: link
+  style.stroke: "#a6e3a1"
+}

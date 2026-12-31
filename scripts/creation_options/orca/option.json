@@ -1,0 +1,104 @@
+{
+  "id": "orca",
+  "order": 70,
+  "group": "Host integrations",
+  "label": "Orca",
+  "help": "Orca server for the host Orca desktop app.",
+  "env": {
+    "ORCA_TELEMETRY_DISABLED": "1",
+    "ORCA_DIAGNOSTICS_DISABLED": "1"
+  },
+  "install": {
+    "timeout": 300
+  },
+  "serve": {
+    "command": [
+      "orca-ide",
+      "serve",
+      "--bind",
+      "127.0.0.1",
+      "--port",
+      "6768",
+      "--pairing-address",
+      "127.0.0.1:{local_port}",
+      "--refuse-public"
+    ],
+    "port": 6768
+  },
+  "policy": {
+    "network_policies": {
+      "orca_agent_requirements_read": {
+        "endpoints": [
+          {
+            "host": "raw.githubusercontent.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/stablyai/orca/main/src/main/agent-cli-update/agent-cli-model-requirements.json"
+                }
+              }
+            ]
+          }
+        ],
+        "binaries": [
+          {
+            "path": "/sandbox/.local/lib/orca-server/*/runtimes/node-*/bin/node"
+          }
+        ]
+      },
+      "orca_server_release_read": {
+        "endpoints": [
+          {
+            "host": "github.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/stablyai/orca/releases/download/v*/orca-server-linux-*.tar.gz"
+                }
+              },
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/stablyai/orca/releases/download/v*/orca-server-sha256sums.txt"
+                }
+              },
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/stablyai/orca/releases/latest/download/orca-server-sha256sums.txt"
+                }
+              }
+            ]
+          },
+          {
+            "host": "release-assets.githubusercontent.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/github-production-release-asset/1183888342/*"
+                }
+              }
+            ]
+          }
+        ],
+        "binaries": [
+          {
+            "path": "/usr/bin/curl"
+          }
+        ]
+      }
+    }
+  }
+}

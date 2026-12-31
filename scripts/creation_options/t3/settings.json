@@ -1,0 +1,23 @@
+{
+  "enableProviderUpdateChecks": false,
+  "enableAgentBrowserAccess": false,
+  "guestSharingEnabled": false,
+  "linkedEnvironmentsEnabled": false,
+  "continueThreadsAfterServerUpdate": false,
+  "workflowsEnabled": false,
+  "agentFeedback": {
+    "mode": "off"
+  },
+  "observability": {
+    "otlpTracesUrl": "",
+    "otlpMetricsUrl": "",
+    "otlpLogsUrl": ""
+  },
+  "backgroundActivity": {
+    "profile": "custom",
+    "overrides": {
+      "automaticGitFetchInterval": 0,
+      "providerHealthRefreshInterval": 0
+    }
+  }
+}

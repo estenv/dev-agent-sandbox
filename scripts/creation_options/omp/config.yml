@@ -1,0 +1,28 @@
+telemetry:
+  otlpExportEnabled: false
+dev:
+  autoqa: false
+update:
+  auto: false
+marketplace:
+  autoUpdate: off
+collab:
+  autoStart: off
+web_search:
+  enabled: false
+fetch:
+  enabled: false
+browser:
+  enabled: false
+generate_image:
+  enabled: false
+speechgen:
+  enabled: false
+computer:
+  enabled: false
+gitlab:
+  enabled: false
+github:
+  enabled: false
+enabledModels:
+  - github-copilot/*

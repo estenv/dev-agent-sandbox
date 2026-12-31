@@ -1,0 +1,23 @@
+{
+  "id": "upgrade-grant",
+  "label": "Upgrade test grant",
+  "help": "Policy-only fixture for tests/lifecycle/run-upgrade.sh.",
+  "forward_ports": [18627],
+  "policy": {
+    "filesystem_policy": {"read_only": ["/srv"]},
+    "network_policies": {
+      "upgrade_grant": {
+        "endpoints": [
+          {
+            "host": "example.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "access": "read-only"
+          }
+        ],
+        "binaries": [{ "path": "/usr/bin/curl" }]
+      }
+    }
+  }
+}

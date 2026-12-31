@@ -1,0 +1,16 @@
+{
+  "id": "bun",
+  "order": 40,
+  "group": "Runtimes & CLI",
+  "label": "Bun",
+  "help": "Bun JavaScript runtime and package manager.",
+  "install": {
+    "command": [
+      "if ! command -v bun >/dev/null 2>&1; then",
+      "    npm install --global --allow-scripts=bun bun@1.4.5",
+      "fi",
+      "bun --version || { echo \"bun is installed but cannot run. Repair bun and retry.\" >&2; exit 1; }"
+    ],
+    "timeout": 180
+  }
+}

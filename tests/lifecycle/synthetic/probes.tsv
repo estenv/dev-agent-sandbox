@@ -1,0 +1,16 @@
+# Light-run probes, read by tests/lifecycle/run-light.sh. Expected outcomes live here,
+# independent of the policy under test. Tab-separated:
+#   stage  case  expect  executable  method  url  data
+# expect: allow (2xx), deny-l7 (OpenShell policy_denied response), deny-net (correlated
+# supervisor connection denial). data: - (none), empty (empty body) or a JSON body.
+# Stages run in this order: baseline, dry-run, grant, removed.
+baseline	grant-removal	deny-net	/usr/bin/curl	GET	https://example.com/	-
+baseline	package-path	allow	/usr/bin/curl	GET	https://pypi.org/simple/sampleproject/	-
+baseline	package-path	deny-l7	/usr/bin/curl	GET	https://pypi.org/project/sampleproject/	-
+baseline	package-path	deny-l7	/usr/bin/curl	POST	https://pypi.org/simple/sampleproject/	empty
+baseline	binary-method	allow	/usr/local/lib/openshell-dev-sb/node/bin/node	POST	https://registry.npmjs.org/-/npm/v1/security/advisories/bulk	{}
+baseline	binary-method	deny-net	/usr/local/bin/ungranted	GET	https://builds.dotnet.microsoft.com/dotnet/scripts/v1/dotnet-install.sh	-
+baseline	binary-method	deny-l7	/usr/local/lib/openshell-dev-sb/node/bin/node	POST	https://registry.npmjs.org/sampleproject	empty
+dry-run	grant-removal	deny-net	/usr/bin/curl	GET	https://example.com/	-
+grant	grant-removal	allow	/usr/bin/curl	GET	https://example.com/	-
+removed	grant-removal	deny-net	/usr/bin/curl	GET	https://example.com/	-

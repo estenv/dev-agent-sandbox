@@ -1,0 +1,9 @@
+{
+  "id": "fixture-server",
+  "label": "Fixture server",
+  "help": "Serve /sandbox over loopback HTTP for serve and resume checks.",
+  "serve": {
+    "command": ["/bin/sh", "-c", "echo listening on 8765; exec python3 -m http.server --bind 127.0.0.1 --directory /sandbox 8765"],
+    "port": 8765
+  }
+}

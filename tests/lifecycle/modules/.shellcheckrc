@@ -1,0 +1,2 @@
+# run-modules.sh sources these files and sets name and module_dir for them.
+disable=SC2154

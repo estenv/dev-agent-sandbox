@@ -1,0 +1,53 @@
+{
+  "id": "playwright",
+  "order": 44,
+  "group": "Runtimes & CLI",
+  "label": "Playwright",
+  "help": "System libraries, fonts and browser downloads for headless Playwright tests.",
+  "env": {
+    "NODE_OPTIONS": "--require=/usr/local/lib/openshell-dev-sb/openshell-compat.js"
+  },
+  "policy": {
+    "network_policies": {
+      "playwright_downloads": {
+        "endpoints": [
+          {
+            "host": "cdn.playwright.dev",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              { "allow": { "method": "GET", "path": "/**" } }
+            ]
+          },
+          {
+            "host": "playwright.download.prss.microsoft.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              { "allow": { "method": "GET", "path": "/**" } }
+            ]
+          },
+          {
+            "host": "storage.googleapis.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              { "allow": { "method": "GET", "path": "/chrome-for-testing-public/**" } }
+            ]
+          }
+        ],
+        "binaries": [
+          {
+            "path": "/usr/local/lib/openshell-dev-sb/node/bin/node"
+          },
+          {
+            "path": "/sandbox/.local/share/vite-plus/js_runtime/node/*/bin/node"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "id": "prime-agent",
+  "order": 25,
+  "group": "Coding agents",
+  "label": "Prime Agent",
+  "help": "Prime Agent coding agent.",
+  "install": {
+    "timeout": 600
+  },
+  "seed_files": [
+    {
+      "source": "settings.json",
+      "target": "${PRIME_AGENT_CODING_AGENT_DIR:-$HOME/.prime/agent}/settings.json",
+      "mode": "json-merge"
+    }
+  ],
+  "policy": {
+    "network_policies": {
+      "prime_agent_plugin_catalog_read": {
+        "endpoints": [
+          {
+            "host": "raw.githubusercontent.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/PrimeIntellect-ai/prime-agent-catalog/main/plugins/catalog.v2.json"
+                }
+              }
+            ]
+          }
+        ],
+        "binaries": [
+          {
+            "path": "/sandbox/.local/share/prime-agent/prime-agent"
+          }
+        ]
+      },
+      "prime_agent_update_read": {
+        "endpoints": [
+          {
+            "host": "pub-728493de92a943e2a9b2d17b4719f318.r2.dev",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "access": "read-only"
+          },
+          {
+            "host": "app.primeintellect.ai",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {"allow": {"method": "GET", "path": "/prime-agent/install.sh"}}
+            ]
+          }
+        ],
+        "binaries": [
+          {
+            "path": "/sandbox/.local/share/prime-agent/prime-agent"
+          },
+          {
+            "path": "/usr/bin/curl"
+          }
+        ]
+      }
+    }
+  }
+}

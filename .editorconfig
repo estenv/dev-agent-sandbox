@@ -1,0 +1,8 @@
+root = true
+
+# Keep editors on Windows from writing CRLF into new or untracked files
+# (for example local/options/), which Git attributes cannot normalize.
+[*]
+end_of_line = lf
+insert_final_newline = true
+charset = utf-8

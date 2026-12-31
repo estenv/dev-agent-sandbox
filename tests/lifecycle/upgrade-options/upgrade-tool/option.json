@@ -1,0 +1,12 @@
+{
+  "id": "upgrade-tool",
+  "label": "Upgrade tool",
+  "help": "Verify setup after copying the workspace.",
+  "install": {
+    "timeout": 30,
+    "command": "test -f /sandbox/upgrade-marker && touch /sandbox/upgrade-tool"
+  },
+  "seed_files": [
+    {"source": "settings.json", "target": "~/.config/upgrade-test/settings.json", "mode": "create-if-missing"}
+  ]
+}

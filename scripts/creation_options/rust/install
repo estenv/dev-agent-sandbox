@@ -1,0 +1,15 @@
+#!/bin/sh
+# Install Rust with rustup's official installer into the default ~/.cargo and ~/.rustup.
+# Safe to retry: keeps an existing rustup and default toolchain (including user changes).
+set -eu
+bin="$HOME/.cargo/bin"
+
+if [ ! -x "$bin/rustup" ]; then
+    installer=$(mktemp)
+    trap 'rm -f -- "$installer"' EXIT
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o "$installer"
+    sh "$installer" -y --no-modify-path
+fi
+# Finish an interrupted toolchain install without replacing a user-chosen default.
+"$bin/rustup" show active-toolchain >/dev/null 2>&1 || "$bin/rustup" default stable
+"$bin/cargo" --version

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Linux, WSL 2, and macOS launcher: works from the checkout or symlinked onto PATH.
+set -euo pipefail
+self=$(readlink -f -- "${BASH_SOURCE[0]}")
+# Hints say `sandbox` when this is the copy found on PATH, otherwise the path as typed.
+hint=$0
+[[ $(command -v -- "${0##*/}" 2>/dev/null) == "$0" ]] && hint=${0##*/}
+DEV_SB_LAUNCHER=$hint exec python3 "${self%/*}/scripts/sandbox.py" ${1+"$@"}

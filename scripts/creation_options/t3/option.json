@@ -1,0 +1,93 @@
+{
+  "id": "t3",
+  "order": 50,
+  "group": "Host integrations",
+  "label": "T3 Code",
+  "help": "T3 Code web UI for coding agents.",
+  "env": {
+    "T3CODE_TELEMETRY_ENABLED": "false",
+    "T3CODE_OTEL_SDK_DISABLED": "true",
+    "OTEL_SDK_DISABLED": "true",
+    "T3CODE_HOST": "127.0.0.1",
+    "T3CODE_PORT": "3773",
+    "T3CODE_LAN": "false",
+    "T3CODE_TAILSCALE_SERVE": "false"
+  },
+  "install": {
+    "command": "/usr/local/lib/openshell-dev-sb/t3/install",
+    "timeout": 120
+  },
+  "seed_files": [
+    {
+      "source": "settings.json",
+      "target": "${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json",
+      "mode": "json-merge"
+    }
+  ],
+  "serve": {
+    "command": ["t3", "serve"],
+    "port": 3773,
+    "wait_for_pairing": true
+  },
+  "policy": {
+    "network_policies": {
+      "t3_release_read": {
+        "endpoints": [
+          {
+            "host": "api.github.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/repos/pingdotgg/t3code/releases"
+                }
+              }
+            ]
+          },
+          {
+            "host": "github.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/pingdotgg/t3code/releases/download/v*/SHA256SUMS"
+                }
+              },
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/pingdotgg/t3code/releases/download/v*/t3-*-linux-*.tar.gz"
+                }
+              }
+            ]
+          },
+          {
+            "host": "release-assets.githubusercontent.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/github-production-release-asset/1153130349/*"
+                }
+              }
+            ]
+          }
+        ],
+        "binaries": [
+          {
+            "path": "/sandbox/.t3/runtime/versions/*/t3"
+          }
+        ]
+      }
+    }
+  }
+}

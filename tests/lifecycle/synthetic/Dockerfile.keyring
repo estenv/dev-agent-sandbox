@@ -1,0 +1,26 @@
+# Minimal workload for tests/lifecycle/run-keyring.sh: keyring service without toolchains.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+RUN apt-get -o Acquire::Retries=5 update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 \
+        install -y --no-install-recommends \
+        dbus-daemon gnome-keyring libglib2.0-bin libsecret-tools python3 \
+    && ln -s /usr/bin/python3 /usr/local/bin/python3 \
+    && rm -rf /var/lib/apt/lists/*
+COPY keyring-service /usr/local/libexec/openshell-dev-sb-keyring
+COPY keyring-bus.conf /etc/openshell-dev-sb-keyring-bus.conf
+# No-op toolchain installers so stock-image creation skips .NET and uv provisioning.
+RUN chmod 0755 /usr/local/libexec/openshell-dev-sb-keyring \
+    && chmod 0444 /etc/openshell-dev-sb-keyring-bus.conf \
+    && install -d /usr/local/libexec/openshell-dev-sb \
+    && printf '#!/bin/sh\n' > /usr/local/libexec/openshell-dev-sb/install-dotnet \
+    && printf '#!/bin/sh\n' > /usr/local/libexec/openshell-dev-sb/install-uv \
+    && chmod 0755 /usr/local/libexec/openshell-dev-sb/install-dotnet \
+                  /usr/local/libexec/openshell-dev-sb/install-uv
+RUN groupadd --gid 10001 sandbox \
+    && useradd --uid 10001 --gid sandbox --home-dir /sandbox --shell /bin/sh sandbox \
+    && install -d -o sandbox -g sandbox /sandbox
+ENV HOME=/sandbox \
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/openshell-dev-sb-keyring/bus
+WORKDIR /sandbox
+USER 10001:10001

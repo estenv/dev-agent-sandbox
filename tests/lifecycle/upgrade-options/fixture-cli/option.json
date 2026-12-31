@@ -1,0 +1,16 @@
+{
+  "id": "fixture-cli",
+  "label": "Fixture CLI",
+  "help": "Install a user-updatable command for upgrade checks.",
+  "install": {
+    "timeout": 30,
+    "command": [
+      "tool=$HOME/.local/bin/fixture-cli",
+      "if [ ! -e \"$tool\" ]; then",
+      "  mkdir -p \"${tool%/*}\"",
+      "  printf '#!/bin/sh\\necho installed\\n' > \"$tool\"",
+      "  chmod 755 \"$tool\"",
+      "fi"
+    ]
+  }
+}

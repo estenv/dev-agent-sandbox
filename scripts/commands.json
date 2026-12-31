@@ -1,0 +1,46 @@
+{
+  "groups": [
+    ["Everyday", ["create", "shell", "start", "stop", "status", "use", "upload", "forward", "serve"]],
+    ["Maintenance", ["upgrade", "backup", "restore", "remove", "disk"]],
+    ["Advanced", ["logs", "policy", "ssh-config", "keyring", "browser", "autostart"]]
+  ],
+  "usage": {
+    "autostart": "autostart (enable | disable | status) [--name NAME]",
+    "backup": "backup [ARCHIVE] [--name NAME]",
+    "browser": "browser (enable | disable | status) [--name NAME]",
+    "create": "create [NAME] [--options ID[,ID...]] [--option-dir DIR] [--forward PORT] [--cpus N] [--memory GIB]",
+    "disk": "disk [--cleanup]",
+    "forward": "forward [--name NAME] [PORT | LOCAL:REMOTE | --list | --stop PORT | --stop-all]",
+    "keyring": "keyring (status | reset --confirm) [--name NAME]",
+    "logs": "logs [NAME] [--gateway | --denied | --mcp]",
+    "policy": "policy (get | list | lint FILE | set FILE | update --remove-rule RULE) [--name NAME]",
+    "remove": "remove [NAME] [--dry-run] [--delete-workspace]",
+    "restore": "restore ARCHIVE [--name NAME] [--options ID[,ID...]] [--option-dir DIR] [--cpus N] [--memory GIB]",
+    "serve": "serve [PROGRAM] [--name NAME] [--stop | --restart | --logs]",
+    "setup": "setup",
+    "shell": "shell [NAME]",
+    "ssh-config": "ssh-config [NAME | --install]",
+    "start": "start [NAME]",
+    "status": "status [NAME | --details]",
+    "stop": "stop [NAME]",
+    "upgrade": "upgrade [--name NAME] [--options ID[,ID...]] [--cpus N] [--memory GIB] or upgrade (revert | finalize | policy) [--name NAME] [--dry-run]",
+    "upload": "upload SOURCE [DESTINATION] [--name NAME]",
+    "use": "use [NAME]"
+  },
+  "read_only": [
+    {"command": "status"},
+    {"command": "disk"},
+    {"command": "use"},
+    {"command": "browser", "operations": ["status"]},
+    {"command": "autostart", "operations": ["status"]},
+    {"command": "logs"},
+    {"command": "forward", "all": ["--list"]},
+    {"command": "serve", "empty": true},
+    {"command": "serve", "all": ["--logs"]},
+    {"command": "keyring", "operations": ["status"]},
+    {"command": "policy", "operations": ["get", "list", "lint"]},
+    {"command": "remove", "all": ["--dry-run"]},
+    {"command": "upgrade", "all": ["--dry-run"], "any": ["revert", "finalize", "policy"]},
+    {"command": "stop", "all": ["--machine"]}
+  ]
+}

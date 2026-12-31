@@ -1,0 +1,13 @@
+{
+  "telemetry": {
+    "enabled": false
+  },
+  "agentTraces": {
+    "enabled": false
+  },
+  "allowedModels": [
+    "github-copilot/*"
+  ],
+  "defaultProvider": "github-copilot",
+  "onboardingShown": true
+}

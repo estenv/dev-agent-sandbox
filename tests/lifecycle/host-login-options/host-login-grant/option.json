@@ -1,0 +1,21 @@
+{
+  "id": "host-login-grant",
+  "label": "Host sign-in test grant",
+  "help": "One Azure Resource Manager route.",
+  "policy": {
+    "network_policies": {
+      "host_login_test": {
+        "endpoints": [
+          {
+            "host": "management.azure.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [{ "allow": { "method": "GET", "path": "/subscriptions" } }]
+          }
+        ],
+        "binaries": [{ "path": "/**" }]
+      }
+    }
+  }
+}

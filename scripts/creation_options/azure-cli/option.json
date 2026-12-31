@@ -1,0 +1,327 @@
+{
+  "id": "azure-cli",
+  "order": 45,
+  "group": "Runtimes & CLI",
+  "label": "Azure CLI",
+  "help": "Azure CLI with Azure DevOps, resource inventory, Azure Monitor and KQL queries.",
+  "env": {
+    "AZURE_CORE_COLLECT_TELEMETRY": "no"
+  },
+  "install": {
+    "timeout": 600
+  },
+  "policy": {
+    "network_policies": {
+      "azure_cli_read": {
+        "endpoints": [
+          {
+            "host": "aka.ms",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/azExtCmdTree"
+                }
+              },
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/azure-cli-extension-index-v1"
+                }
+              },
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/BicepLatestRelease"
+                }
+              },
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/BicepReleases"
+                }
+              }
+            ]
+          },
+          {
+            "host": "azurecliextensionsync.blob.core.windows.net",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "access": "read-only"
+          },
+          {
+            "host": "azcliextensionsync.blob.core.windows.net",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "access": "read-only"
+          },
+          {
+            "host": "azcliprod.blob.core.windows.net",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "access": "read-only"
+          },
+          {
+            "host": "downloads.bicep.azure.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "access": "read-only"
+          }
+        ],
+        "binaries": [
+          {
+            "path": "/**"
+          }
+        ]
+      },
+      "azure_management": {
+        "endpoints": [
+          {
+            "host": "login.microsoftonline.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/common/discovery/instance"
+                }
+              },
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/*/v2.0/.well-known/openid-configuration"
+                }
+              },
+              {
+                "allow": {
+                  "method": "POST",
+                  "path": "/*/oauth2/v2.0/token"
+                }
+              }
+            ]
+          },
+          {
+            "host": "management.azure.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/**"
+                }
+              },
+              {
+                "allow": {
+                  "method": "POST",
+                  "path": "/providers/Microsoft.ResourceGraph/resources"
+                }
+              },
+              {
+                "allow": {
+                  "method": "POST",
+                  "path": "/subscriptions/*/{resourceGroups,resourcegroups}/*/providers/Microsoft.Network/networkInterfaces/*/{effectiveNetworkSecurityGroups,effectiveRouteTable}"
+                }
+              },
+              {
+                "allow": {
+                  "method": "POST",
+                  "path": "/**/providers/Microsoft.PolicyInsights/{policyStates,policyEvents}/{latest,default}/{queryResults,summarize}"
+                }
+              }
+            ],
+            "deny_rules": [
+              {
+                "method": "GET",
+                "path": "/**/*[rR][eE][aA][dD][oO][nN][lL][yY][kK][eE][yY][sS]*"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[rR][eE][aA][dD][oO][nN][lL][yY][kK][eE][yY][sS]*/**"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[sS][hH][aA][rR][eE][dD][kK][eE][yY]*"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[sS][hH][aA][rR][eE][dD][kK][eE][yY]*/**"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[fF][uU][nN][cC][tT][iI][oO][nN][sS]*/*[aA][dD][mM][iI][nN]*/*[tT][oO][kK][eE][nN]*"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[fF][uU][nN][cC][tT][iI][oO][nN][sS]*/*[aA][dD][mM][iI][nN]*/*[tT][oO][kK][eE][nN]*/**"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[hH][oO][sS][tT][rR][uU][nN][tT][iI][mM][eE]*"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[hH][oO][sS][tT][rR][uU][nN][tT][iI][mM][eE]*/**"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[eE][xX][tT][eE][nN][sS][iI][oO][nN][sS]*/*[pP][rR][oO][xX][yY]*"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[eE][xX][tT][eE][nN][sS][iI][oO][nN][sS]*/*[pP][rR][oO][xX][yY]*/**"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[kK][eE][yY][vV][aA][lL][uU][eE][sS]*"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[kK][eE][yY][vV][aA][lL][uU][eE][sS]*/**"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[nN][oO][tT][iI][fF][iI][cC][aA][tT][iI][oO][nN][hH][uU][bB][sS]*/**/*[aA][uU][tT][hH][oO][rR][iI][zZ][aA][tT][iI][oO][nN][rR][uU][lL][eE][sS]*"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[nN][oO][tT][iI][fF][iI][cC][aA][tT][iI][oO][nN][hH][uU][bB][sS]*/**/*[aA][uU][tT][hH][oO][rR][iI][zZ][aA][tT][iI][oO][nN][rR][uU][lL][eE][sS]*/**"
+              },
+              {
+                "method": "GET",
+                "path": "/**/[sS][iI][tT][eE][sS]/*/**/*[pP][rR][oO][cC][eE][sS][sS][eE][sS]*"
+              },
+              {
+                "method": "GET",
+                "path": "/**/[sS][iI][tT][eE][sS]/*/**/*[pP][rR][oO][cC][eE][sS][sS][eE][sS]*/**"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[aA][gG][eE][nN][tT][rR][eE][gG][iI][sS][tT][rR][aA][tT][iI][oO][nN][iI][nN][fF][oO][rR][mM][aA][tT][iI][oO][nN]*"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[aA][gG][eE][nN][tT][rR][eE][gG][iI][sS][tT][rR][aA][tT][iI][oO][nN][iI][nN][fF][oO][rR][mM][aA][tT][iI][oO][nN]*/**"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[eE][xX][pP][rR][eE][sS][sS][rR][oO][uU][tT][eE]*/**/*[aA][uU][tT][hH][oO][rR][iI][zZ][aA][tT][iI][oO][nN][sS]*"
+              },
+              {
+                "method": "GET",
+                "path": "/**/*[eE][xX][pP][rR][eE][sS][sS][rR][oO][uU][tT][eE]*/**/*[aA][uU][tT][hH][oO][rR][iI][zZ][aA][tT][iI][oO][nN][sS]*/**"
+              }
+            ]
+          },
+          {
+            "host": "api.applicationinsights.io",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/v1/**"
+                }
+              },
+              {
+                "allow": {
+                  "method": "POST",
+                  "path": "/v1/apps/*/query"
+                }
+              }
+            ]
+          },
+          {
+            "host": "api.applicationinsights.azure.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/v1/**"
+                }
+              },
+              {
+                "allow": {
+                  "method": "POST",
+                  "path": "/v1/apps/*/query"
+                }
+              }
+            ]
+          },
+          {
+            "host": "api.loganalytics.io",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/v1/**"
+                }
+              },
+              {
+                "allow": {
+                  "method": "POST",
+                  "path": "/v1/workspaces/*/query"
+                }
+              },
+              {
+                "allow": {
+                  "method": "POST",
+                  "path": "/v1/subscriptions/**/query"
+                }
+              }
+            ]
+          },
+          {
+            "host": "api.loganalytics.azure.com",
+            "port": 443,
+            "protocol": "rest",
+            "enforcement": "enforce",
+            "rules": [
+              {
+                "allow": {
+                  "method": "GET",
+                  "path": "/v1/**"
+                }
+              },
+              {
+                "allow": {
+                  "method": "POST",
+                  "path": "/v1/workspaces/*/query"
+                }
+              },
+              {
+                "allow": {
+                  "method": "POST",
+                  "path": "/v1/subscriptions/**/query"
+                }
+              }
+            ]
+          }
+        ],
+        "binaries": [
+          {
+            "path": "/**"
+          }
+        ]
+      }
+    }
+  }
+}

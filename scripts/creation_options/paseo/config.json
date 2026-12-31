@@ -1,0 +1,11 @@
+{
+  "daemon": {
+    "usage": { "enabled": false },
+    "relay": { "enabled": false }
+  },
+  "features": {
+    "webUi": { "enabled": true },
+    "voiceMode": { "enabled": false },
+    "dictation": { "enabled": false }
+  }
+}

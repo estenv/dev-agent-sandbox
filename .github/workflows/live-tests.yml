@@ -1,0 +1,173 @@
+name: Live Tests
+
+# A version tag runs every job; a manual run picks the target. Uses free standard runners, and is skipped
+# in copies of the repository, where minutes can cost money.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Host to test
+        type: choice
+        options: [linux, windows, macos, windows-full, all]
+        default: linux
+      suites:
+        description: Suites for linux and windows-full, such as "core" or "modules opencode pi"
+        default: full
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-tests-${{ github.ref }}-${{ inputs.target }}
+  cancel-in-progress: true
+
+jobs:
+  # Native Linux suites on ubuntu-latest (no WSL 2 overhead). Not part of the manual `all` (`macos` + `windows`).
+  linux:
+    if: github.repository == 'estenv/dev-agent-sandbox' && (github.event_name == 'push' || inputs.target == 'linux')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Prepare rootless Podman
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            podman uidmap slirp4netns dbus-user-session jq bsdutils openssh-client
+          if ! grep -q "^${USER}:" /etc/subuid; then
+            sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$USER"
+          fi
+          uid=$(id -u)
+          runtime_dir="/run/user/${uid}"
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@${uid}.service"
+          export XDG_RUNTIME_DIR="$runtime_dir"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=${runtime_dir}/bus"
+          echo "XDG_RUNTIME_DIR=${runtime_dir}" >> "$GITHUB_ENV"
+          systemctl --user enable --now podman.socket
+          podman info --format '{{.Host.Security.Rootless}} {{.Host.ServiceIsRemote}} {{.Host.RemoteSocket.Path}}'
+          test -S "${runtime_dir}/podman/podman.sock"
+
+      - name: Run the suites
+        env:
+          SUITES: ${{ inputs.suites || 'full' }}
+        run: |
+          read -r -a suites <<< "$SUITES"
+          if (( ${#suites[@]} == 0 )); then suites=(full); fi
+          bash tests/lifecycle/live.sh "${suites[@]}"
+
+  macos:
+    if: github.repository == 'estenv/dev-agent-sandbox' && (github.event_name == 'push' || contains(fromJSON('["macos", "all"]'), inputs.target))
+    runs-on: macos-latest
+    timeout-minutes: 15  # About 11 minutes when the VM cache is cold.
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install QEMU and Podman
+        run: brew install qemu podman
+
+      - name: Run unit tests under the system Bash
+        run: /bin/bash tests/run-unit.sh
+
+      - name: Check the launcher and real Podman machine creation
+        run: python3 -B tests/macos/host.py
+
+      - name: Compute the VM cache key
+        id: key
+        run: echo "vm=$(python3 tests/macos/machine.py key)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the prepared VM
+        id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/openshell-macos-vm
+          key: ${{ steps.key.outputs.vm }}
+
+      - name: Prepare the VM
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: python3 tests/macos/machine.py prepare
+
+      - name: Save the prepared VM
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/openshell-macos-vm
+          key: ${{ steps.key.outputs.vm }}
+
+      - name: Use a real sandbox in the emulated machine
+        run: PATH="$PWD/tests/macos/bin:$PATH" bash tests/macos/run.sh
+
+      - name: Show VM diagnostics
+        if: failure()
+        run: |
+          tail -n 40 ~/.cache/openshell-macos-vm-run/*.log || exit 0  # The VM never started.
+          PATH="$PWD/tests/macos/bin:$PATH"
+          podman machine ssh openshell-dev-sb \
+            'date; free -m; podman ps -a; sudo journalctl -b -p warning --no-pager | tail -60' || true
+
+  windows:
+    if: github.repository == 'estenv/dev-agent-sandbox' && (github.event_name == 'push' || contains(fromJSON('["windows", "all"]'), inputs.target))
+    runs-on: windows-latest
+    timeout-minutes: 30  # 10 to 15 minutes without the upgrade steps.
+    defaults:
+      run:
+        shell: powershell  # Windows PowerShell 5.1, the default for users.
+    steps:
+      - uses: actions/checkout@v7
+
+      - &install-podman
+        name: Install Podman
+        env:
+          VERSION: 6.2.1
+          SHA256: f53a29fccb6ff1ae999c293c20f340bdc13f7dfb1e6359fe7e67e7d2da5fa23c
+        run: |
+          $msi = "$env:RUNNER_TEMP\podman.msi"
+          curl.exe -fsSL --retry 3 -o $msi "https://github.com/podman-container-tools/podman/releases/download/v$env:VERSION/podman-installer-windows-amd64.msi"
+          if ($LASTEXITCODE) { throw 'Podman download failed.' }
+          if ((Get-FileHash $msi).Hash -ne $env:SHA256) { throw 'Podman checksum mismatch.' }
+          $install = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$msi`" /qn /norestart"
+          if ($install.ExitCode) { throw "Podman installer exited with $($install.ExitCode)." }
+          Add-Content $env:GITHUB_PATH "$env:LOCALAPPDATA\Programs\Podman"
+
+      - name: Test the Windows launcher
+        run: .\tests\lifecycle\live-windows.ps1
+
+      - name: Show sandbox state
+        if: failure()
+        run: |
+          .\sandbox.ps1 status --details
+          .\sandbox.ps1 logs win-check --gateway
+
+  # The real suites with real module installs. Not part of the manual `all`, which stays quick enough for routine use.
+  # One job: a second one would repeat the machine setup and image build, and a failure does not stop later suites.
+  windows-full:
+    if: github.repository == 'estenv/dev-agent-sandbox' && (github.event_name == 'push' || inputs.target == 'windows-full')
+    runs-on: windows-latest
+    timeout-minutes: 90  # A full run took 54 minutes.
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+
+      - *install-podman
+
+      - name: Prepare the Podman machine
+        run: |
+          .\sandbox.ps1 setup
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          wsl.exe -d podman-openshell-dev-sb -u root dnf install -y jq util-linux-script
+
+      - name: Run the suites
+        env:
+          SUITES: ${{ inputs.suites || 'full' }}
+        run: |
+          $suites = -split $env:SUITES
+          .\tests\lifecycle\live-windows-full.ps1 @suites

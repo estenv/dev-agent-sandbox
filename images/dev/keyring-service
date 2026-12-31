@@ -1,0 +1,259 @@
+#!/usr/local/bin/python3 -I
+"""Run the sandbox's private bus and keyring as one detached service."""
+
+import fcntl
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import subprocess
+import sys
+import time
+
+
+RUNTIME = Path("/tmp/openshell-dev-sb-keyring")
+ADDRESS = f"unix:path={RUNTIME}/bus"
+STORE = Path("/sandbox/.local/share/openshell-dev-sb/keyring")
+LOGIN_PATH = "/org/freedesktop/secrets/collection/login"
+LOGIN_FILE = STORE / "keyrings/login.keyring"
+ENCRYPTED_HEADER = b"GnomeKeyring\n\r\x00\n"
+DAEMON = ["/usr/bin/gnome-keyring-daemon", "--foreground", "--components=secrets",
+          f"--control-directory={RUNTIME}"]
+
+
+class Locked(Exception):
+    pass
+
+
+def dbus(*args):
+    result = subprocess.run(
+        ["/usr/bin/gdbus", "call", "--address", ADDRESS, "--timeout", "1", *args],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        timeout=2, text=True,
+    )
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def collection_locked(path):
+    return dbus("--dest", "org.freedesktop.secrets", "--object-path", path,
+                "--method", "org.freedesktop.DBus.Properties.Get",
+                "org.freedesktop.Secret.Collection", "Locked")
+
+
+def bus_id():
+    return dbus("--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus",
+                "--method", "org.freedesktop.DBus.GetId")
+
+
+def status():
+    default = dbus("--dest", "org.freedesktop.secrets", "--object-path", "/org/freedesktop/secrets",
+                   "--method", "org.freedesktop.Secret.Service.ReadAlias", "default")
+    if default == f"(objectpath '{LOGIN_PATH}',)":
+        locked = collection_locked(LOGIN_PATH)
+        if locked == "(<false>,)":
+            return "ready"
+        if locked == "(<true>,)":
+            return "locked"
+    try:
+        failure = (RUNTIME / "failure").read_text().strip()
+        if failure in {"locked", "unavailable"}:
+            return failure
+    except FileNotFoundError:
+        pass
+    return "inactive"
+
+
+def wait_for(probe, process):
+    deadline = time.monotonic() + 5
+    while process.poll() is None and time.monotonic() < deadline:
+        value = probe()
+        if value is not None:
+            return value
+        time.sleep(0.05)
+    return None
+
+
+def stop(process):
+    process.terminate()
+    try:
+        process.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def encrypted_login():
+    if not stat.S_ISREG(LOGIN_FILE.lstat().st_mode):
+        return False
+    with LOGIN_FILE.open("rb") as stream:
+        return stream.read(len(ENCRYPTED_HEADER)) == ENCRYPTED_HEADER
+
+
+def read_identity():
+    with (STORE / "identity").open("rb") as stream:
+        return stream.read(34)  # 32 hex digits, newline and one byte to detect trailing data
+
+
+def prepare_store(identity, reset):
+    marker = STORE / "identity"
+    expected = (identity + "\n").encode("ascii")
+    try:
+        current = read_identity()
+    except FileNotFoundError:
+        current = None
+    except OSError:
+        if not reset:
+            raise Locked
+        current = None
+    if reset and current != expected:
+        if os.path.lexists(STORE):
+            archived = STORE.with_name(f"keyring.reset-{identity}")
+            if os.path.lexists(archived):
+                suffix = 2
+                while os.path.lexists(STORE.with_name(f"keyring.reset-{identity}-{suffix}")):
+                    suffix += 1
+                archived = STORE.with_name(f"keyring.reset-{identity}-{suffix}")
+            STORE.rename(archived)
+        current = None
+    if current is None:
+        STORE.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if any(STORE.iterdir()):
+            raise Locked
+        with marker.open("xb") as stream:
+            stream.write(expected)
+    elif current != expected:
+        raise Locked
+    # Pre-create this directory so GNOME does not look for legacy ~/.gnome2 data.
+    rings = LOGIN_FILE.parent
+    rings.mkdir(mode=0o700, exist_ok=True)
+    if os.path.lexists(LOGIN_FILE):
+        if not encrypted_login():
+            raise Locked
+        return True
+    if any(rings.glob("*.keyring")):
+        raise Locked
+    return False
+
+
+def supervise(identity, reset):
+    def terminate(*_):
+        raise SystemExit
+
+    signal.signal(signal.SIGTERM, terminate)
+    bus = daemon = None
+    failure = RUNTIME / "failure"
+    try:
+        failure.unlink(missing_ok=True)
+        existing = prepare_store(identity, reset)
+        for name in ("bus", "control"):
+            (RUNTIME / name).unlink(missing_ok=True)
+        os.environ.update(DBUS_SESSION_BUS_ADDRESS=ADDRESS,
+                          DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={RUNTIME}/no-system-bus",
+                          XDG_DATA_HOME=str(STORE))
+        bus = subprocess.Popen(
+            ["/usr/bin/dbus-daemon", "--nofork", "--nopidfile",
+             "--config-file=/etc/openshell-dev-sb-keyring-bus.conf"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        )
+        if wait_for(bus_id, bus) is None:
+            raise RuntimeError
+
+        if existing:
+            # --unlock can create a login collection if GNOME cannot parse the old
+            # file. Verify that the old collection loads before supplying the key.
+            daemon = subprocess.Popen(DAEMON, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+            if wait_for(lambda: collection_locked(LOGIN_PATH), daemon) != "(<true>,)":
+                raise Locked
+            stop(daemon)
+            daemon = None
+
+        password = sys.stdin.buffer.read(65)
+        if not re.fullmatch(rb"[a-f0-9]{64}", password):
+            raise RuntimeError
+        daemon = subprocess.Popen([*DAEMON, "--unlock"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+        with daemon.stdin:
+            daemon.stdin.write(password)
+        del password
+        if wait_for(lambda: True if collection_locked(LOGIN_PATH) == "(<false>,)" else None, daemon) is None:
+            raise Locked
+        if status() != "ready" or not encrypted_login():
+            raise RuntimeError
+        # GNOME creates a private control listener even in foreground mode. No
+        # PAM or desktop clients need it here; publish only the D-Bus socket.
+        (RUNTIME / "control").unlink(missing_ok=True)
+        print("ready", flush=True)
+        # Release the SSH streams; the foreground children live with the workload.
+        with open(os.devnull, "r+") as null:
+            os.dup2(null.fileno(), 0)
+            os.dup2(null.fileno(), 1)
+        while bus.poll() is None and daemon.poll() is None:
+            time.sleep(0.5)
+        raise RuntimeError
+    except Locked:
+        failure.write_text("locked\n")
+        print("locked", flush=True)
+    except (OSError, subprocess.SubprocessError, RuntimeError):
+        failure.write_text("unavailable\n")
+        print("unavailable", flush=True)
+    finally:
+        for process in (daemon, bus):
+            if process is not None:
+                stop(process)
+        for name in ("bus", "control"):
+            (RUNTIME / name).unlink(missing_ok=True)
+
+
+def running_status(identity, reset):
+    # A ready response promotes the staged host key, even after an interrupted reset.
+    if reset:
+        try:
+            if read_identity() != (identity + "\n").encode("ascii"):
+                return "unavailable"
+        except OSError:
+            return "unavailable"
+    return status()
+
+
+def start(identity, reset):
+    RUNTIME.mkdir(mode=0o700, exist_ok=True)
+    info = RUNTIME.lstat()
+    if info.st_uid != os.getuid() or info.st_mode != (stat.S_IFDIR | 0o700):
+        raise RuntimeError
+    with (RUNTIME / "lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return running_status(identity, reset)
+        if bus_id() is not None:
+            # A previous supervisor may have been killed without its children.
+            # Never replace a live listener; restarting the workload clears it.
+            return running_status(identity, reset)
+        # The child retains the same lock until both services have stopped.
+        child = subprocess.Popen(
+            [sys.executable, "-I", __file__, "supervise", identity, str(int(reset))],
+            stdin=sys.stdin, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            start_new_session=True, pass_fds=(lock.fileno(),), text=True,
+        )
+        with child.stdout:
+            return child.stdout.readline().strip() or "unavailable"
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        action, *arguments = sys.argv[1:]
+        if action == "status" and not arguments:
+            print(status())
+        else:
+            identity, mode = arguments
+            if not re.fullmatch(r"[a-f0-9]{32}", identity) or mode not in {"0", "1"}:
+                raise ValueError
+            if action == "supervise":
+                supervise(identity, mode == "1")
+            elif action == "start":
+                print(start(identity, mode == "1"))
+            else:
+                raise ValueError
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        print("unavailable")

@@ -1,0 +1,103 @@
+#!/bin/sh
+# Install ~/.local/bin/orca-server-update and run it to install the pinned Orca server.
+set -eu
+
+bin="$HOME/.local/bin"
+updater="$bin/orca-server-update"
+mkdir -p -- "$bin"
+tmp=$(mktemp "$bin/.orca-server-update.XXXXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+cat <<'EOF' > "$tmp"
+#!/bin/bash
+# Install the Orca server into ~/.local/lib/orca-server/VERSION and link ~/.local/bin/orca-ide.
+#   orca-server-update            the pinned release below (kept if an install already owns the link)
+#   orca-server-update VERSION    a release, checked against its orca-server-sha256sums.txt
+#   orca-server-update latest     the latest release, likewise
+set -euo pipefail
+
+pinned_version=1.4.301
+case $(uname -m) in
+    x86_64)
+        asset=orca-server-linux-x64.tar.gz
+        pinned_sha256=7a74dfade1bfa6d4a6fd2bd7b3d7a257ffd2e18aab3bf082824c8c295e9c3031 ;;
+    aarch64)
+        asset=orca-server-linux-arm64.tar.gz
+        pinned_sha256=821902ceb41263f6728e38a9cd3e6bb4918a6174d4c0208594a0e12816e6d490 ;;
+    *) printf 'Unsupported architecture: %s\n' "$(uname -m)" >&2; exit 1 ;;
+esac
+releases=https://github.com/stablyai/orca/releases
+sums=orca-server-sha256sums.txt
+root=$HOME/.local/lib/orca-server
+launcher=$HOME/.local/bin/orca-ide
+
+verify_release() {
+    grep -qxF "orca $2" "$1/VERSION" &&
+        "$1/bin/orca-ide" --version >/dev/null
+}
+# shellcheck disable=SC1091 # images/dev/install-release.bash
+. /usr/local/libexec/openshell-dev-sb/install-release.bash
+
+fetch() { curl -fsS --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 "$@"; }
+
+case $# in
+    0)
+        # A retry or restore keeps whichever release the user installed.
+        real_root=$(realpath -m -- "$root")
+        if [[ -L "$launcher" ]] && target=$(readlink -e -- "$launcher"); then
+            owner=${target#"$real_root"/}
+            owner=${owner%/bin/orca-ide}
+            if [[ $target == "$real_root/$owner/bin/orca-ide" && -n $owner && $owner != */* && -x $target ]]; then
+                "$launcher" --version
+                exit 0
+            fi
+        fi
+        version=$pinned_version sha256=$pinned_sha256 ;;
+    1)
+        version=$1
+        if [[ $version == latest ]]; then
+            url=$(fetch -o /dev/null -w '%{redirect_url}' "$releases/latest/download/$sums")
+            if [[ $url != "$releases/download/v"*"/$sums" ]]; then
+                printf 'Unexpected latest Orca release redirect: %s\n' "$url" >&2
+                exit 2
+            fi
+            version=${url#"$releases/download/v"}
+            version=${version%"/$sums"}
+        fi
+        version=${version#v}
+        if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
+            printf 'Invalid Orca version: %s\n' "$version" >&2
+            exit 2
+        fi ;;
+    *)
+        printf 'Usage: %s [VERSION|latest]\n' "$0" >&2
+        exit 2 ;;
+esac
+
+if [[ ! -L "$root/$version" && ! -L "$root/$version/bin/orca-ide" && -x "$root/$version/bin/orca-ide" ]]; then
+    install_release "$root" "$launcher" bin/orca-ide "$version" /dev/null
+    "$launcher" --version
+    exit 0
+fi
+
+stage=$(mktemp -d "$HOME/.orca-download.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+if [[ $# == 1 ]]; then
+    fetch -L -o "$stage/$sums" "$releases/download/v$version/$sums"
+    sha256=$(awk -v asset="$asset" '$2 == asset || $2 == "*" asset { print $1; exit }' "$stage/$sums")
+    if [[ -z $sha256 ]]; then
+        printf 'No %s checksum in %s for %s.\n' "$asset" "$sums" "$version" >&2
+        exit 1
+    fi
+fi
+fetch -L -o "$stage/$asset" "$releases/download/v$version/$asset"
+if [[ $(sha256sum < "$stage/$asset") != "$sha256  -" ]]; then
+    printf 'Checksum mismatch for %s %s.\n' "$asset" "$version" >&2
+    exit 1
+fi
+install_release "$root" "$launcher" bin/orca-ide "$version" "$stage/$asset"
+"$launcher" --version
+EOF
+chmod 0755 "$tmp"
+mv -f -- "$tmp" "$updater"
+trap - EXIT
+exec "$updater" "$@"
