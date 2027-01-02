@@ -1,7 +1,7 @@
 # Plan: replace the Podman machine with our own NixOS WSL distro
 
-Status: feasibility proven on GitHub's Windows runner. Phase 1 is implemented and
-`live-windows.ps1` passes without Podman on Windows; the full live suites still have to pass on the final image.
+Status: feasibility proven on GitHub's Windows runner. Phase 1 is done: the
+Windows launcher test and the full live suites pass without Podman on Windows. Next is Phase 2.
 All work stays on the `nixos-wsl-spike`
 branch. Merging to `main` is not considered until the maintainer has used it for about a week of real work (Phase 3).
 
@@ -40,10 +40,12 @@ Runs on `windows-latest`, WSL 3.0.5, kernel 6.18.58:
 | Update without Podman; update that cannot boot | Both returned to the previous system |
 
 - Sizes: image 380-390 MB; compressed update between the two releases 380 MB.
-- The live suites ran on an image **without** the boot guard, which was added afterwards.
-- Each rollback case has passed once. The last "still updates after rollbacks" check reinstalled the same version.
+- The full live suites passed again on the image with the boot guard, started from PowerShell, in
+  [run 53318623398](https://github.com/estenv/dev-agent-sandbox/actions/runs/53318623398).
+- Each rollback case has passed twice. The last "still updates after rollbacks" check reinstalled the same version.
 - Two distros that share UID 1000 also worked here, so avoiding that clash is not an argument for the switch.
-- **Not tested:** `sandbox.ps1`, Windows OpenSSH, browser sign-in, host MCP servers, real PCs, sleep, VPN, proxies.
+- `live-windows.ps1` covers `sandbox.ps1`, Windows OpenSSH, browser sign-in and host MCP servers.
+- **Not tested:** real PCs, sleep, VPN, proxies, managed Windows, SSH after a host update, old and new hosts side by side.
 
 ## Decisions
 
