@@ -580,6 +580,18 @@ esac
                 root = Path(directory)
                 (root / "version").write_text(version + "\n")
                 (root / "host.wsl").touch()
+                empty = {
+                    "url": "host.wsl",
+                    "size": 0,
+                    "sha256": hashlib.sha256().hexdigest(),
+                }
+                release = {
+                    "version": 2,
+                    "system": "/x",
+                    "image": empty,
+                    "update": empty,
+                }
+                (root / "release.json").write_text(json.dumps(release))
                 machine_state = root / "state"
                 if initial:
                     machine_state.write_text(initial)
@@ -604,7 +616,7 @@ esac
                         PATH=f"{root}{os.pathsep}{os.environ['PATH']}",
                         USERPROFILE=directory,
                         LOCALAPPDATA=directory,
-                        OPEN_SHELL_DEV_SB_HOST_IMAGE=str(root / "host.wsl"),
+                        OPEN_SHELL_DEV_SB_HOST_RELEASE=str(root / "release.json"),
                     ),
                 )
                 self.assertEqual(

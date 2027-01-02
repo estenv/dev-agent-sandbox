@@ -1,7 +1,7 @@
 # Windows-host live test: Windows PowerShell -> sandbox.ps1 -> the dedicated WSL distro.
 # Follows a Windows developer: the development image, real toolchains and package restores, OpenSSH, uploads,
 # forwards, modules, an interactive shell, browser sign-in, a restart, backup, restore, upgrade, revert and removal. The modules are fixtures.
-# Requires WSL 2, a signed-in desktop and, if the distro does not exist yet, OPEN_SHELL_DEV_SB_HOST_IMAGE. Uses two disposable sandboxes, installs the launcher's
+# Requires WSL 2 and a signed-in desktop. Uses two disposable sandboxes, installs the launcher's
 # SSH include, answers the approval dialogs, opens the default browser and a console window, and leaves
 # everything in place for investigation when it fails.
 # The distro stop check runs only when this script created the distro.

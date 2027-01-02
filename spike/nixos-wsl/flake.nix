@@ -46,7 +46,7 @@
       };
       environment.etc."sandbox-host-version".text = "${version}\n";
       environment.systemPackages = [
-        pkgs.python3 pkgs.openssh pkgs.jq pkgs.util-linux pkgs.git pkgs.file
+        pkgs.python3 pkgs.openssh pkgs.jq pkgs.util-linux pkgs.git pkgs.file pkgs.zstd pkgs.procps
         (pkgs.writeShellApplication {
           name = "sandbox-host-health";
           text = builtins.readFile ./health.sh;
@@ -68,13 +68,15 @@
     }).config.system.build;
     old = build nixpkgs-old nixos-wsl-old "1" { };
     new = build nixpkgs nixos-wsl "2" { };
-    broken = build nixpkgs nixos-wsl "3-broken" { virtualisation.podman.enable = false; };
+    broken = build nixpkgs nixos-wsl "3" { virtualisation.podman.enable = false; };
+    next = build nixpkgs nixos-wsl "5" { };
   in {
     packages.${system} = {
       old = old.toplevel;
       old-image = old.tarballBuilder;
       new = new.toplevel;
       new-image = new.tarballBuilder;
+      next = next.toplevel;
       broken = broken.toplevel;
       # No init and no systemd, so WSL cannot boot it.
       unbootable = nixpkgs.legacyPackages.${system}.runCommand "unbootable-system" { } "mkdir $out";

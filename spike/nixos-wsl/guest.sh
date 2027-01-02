@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Steps that run in the WSL host as the sandbox user: guest.sh prepare|create|verify|stop
+# Steps that run in the WSL host as the sandbox user: guest.sh prepare|mark|verify|stop
 set -euo pipefail
 source=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 repo=$HOME/repo
@@ -17,8 +17,7 @@ case $step in
         mkdir -p "$repo"
         tar -C "$source" --exclude=.git --exclude='*.wsl' --exclude='*.closure' -cf - . | tar -C "$repo" --no-same-permissions -xf -
         ;;
-    create)
-        sandbox create dev --no-defaults
+    mark)
         remote 'echo kept > /sandbox/marker'
         ;;
     verify)

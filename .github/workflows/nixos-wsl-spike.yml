@@ -30,24 +30,32 @@ jobs:
         run: |
           flake="path:$PWD/spike/nixos-wsl"
           mkdir out
-          for name in old new broken unbootable old-image new-image; do
+          for name in old new next broken unbootable old-image new-image; do
             nix build "$flake#$name" -o "/tmp/$name"
           done
           sudo /tmp/old-image/bin/nixos-wsl-tarball-builder out/old.wsl
           sudo /tmp/new-image/bin/nixos-wsl-tarball-builder out/new.wsl
-          closure() { for name in "$@"; do nix-store -qR "$(readlink -f "/tmp/$name")"; done | sort -u; }
-          # An update carries only the store paths that the installed host lacks.
-          nix-store --export $(comm -13 <(closure old) <(closure new)) > out/update.closure
-          nix-store --export $(comm -13 <(closure old new) <(closure broken unbootable)) > out/broken.closure
-          jq -n --arg new "$(readlink -f /tmp/new)" --arg broken "$(readlink -f /tmp/broken)" \
-            --arg unbootable "$(readlink -f /tmp/unbootable)" '$ARGS.named' > out/paths.json
+          # Full systems, so that a host can skip versions.
+          export_systems() { nix-store --export $(nix-store -qR "$@" | sort -u) | zstd -T0 -10; }
+          export_systems /tmp/new > out/new.closure.zst
+          export_systems /tmp/broken /tmp/unbootable /tmp/next > out/tests.closure.zst
+          describe() { jq -n --arg url "$1" --argjson size "$(stat -c %s "out/$1")" --arg sha256 "$(sha256sum "out/$1" | cut -d' ' -f1)" '$ARGS.named'; }
+          release() {
+            jq -n --argjson version "$2" --arg system "$(readlink -f "/tmp/$1")" --argjson image "$(describe "$3")" \
+              --argjson update "$(describe "$4")" '$ARGS.named' > "out/$1.json"
+          }
+          release old 1 old.wsl new.closure.zst
+          release new 2 new.wsl new.closure.zst
+          release broken 3 new.wsl tests.closure.zst
+          release unbootable 4 new.wsl tests.closure.zst
+          release next 5 new.wsl tests.closure.zst
+          cat out/new.json
           ls -l out | tee -a "$GITHUB_STEP_SUMMARY"
-          gzip -c out/update.closure | wc -c | sed 's/^/compressed update: /' | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: host
           path: out
-          compression-level: 1
+          compression-level: 0
           retention-days: 3
 
   # The launcher and its Windows integrations, on a host image instead of a Podman machine.
@@ -69,7 +77,7 @@ jobs:
       - name: Test the Windows launcher
         run: |
           if (Get-Command podman.exe -ErrorAction SilentlyContinue) { throw 'This test must run without Podman on Windows.' }
-          $env:OPEN_SHELL_DEV_SB_HOST_IMAGE = (Resolve-Path artifacts\new.wsl).ProviderPath
+          $env:OPEN_SHELL_DEV_SB_HOST_RELEASE = (Resolve-Path artifacts\new.json).ProviderPath
           .\tests\lifecycle\live-windows.ps1
       - name: Show sandbox state
         if: failure()
@@ -97,7 +105,7 @@ jobs:
         run: wsl.exe --update
       - name: Run the suites
         run: |
-          $env:OPEN_SHELL_DEV_SB_HOST_IMAGE = (Resolve-Path artifacts\new.wsl).ProviderPath
+          $env:OPEN_SHELL_DEV_SB_HOST_RELEASE = (Resolve-Path artifacts\new.json).ProviderPath
           .\tests\lifecycle\live-windows-full.ps1
 
   windows:
@@ -126,4 +134,28 @@ jobs:
         run: |
           $env:WSL_UTF8 = '1'
           wsl.exe --list --verbose
-          wsl.exe -d sandbox-host -u root --cd / --exec /bin/bash -lc 'systemctl --failed --no-pager; journalctl -b -p warning --no-pager | tail -80; dmesg | tail -40'
+          wsl.exe -d openshell-dev-sb -u root --cd / --exec /bin/bash -lc 'systemctl --failed --no-pager; journalctl -b -p warning --no-pager | tail -80; dmesg | tail -40'
+
+  # [publish] makes this build's "new" release downloadable. Its release.json then goes into the checkout by hand.
+  publish:
+    if: contains(github.event.head_commit.message, '[publish]')
+    needs: [launcher, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: host
+          path: artifacts
+      - name: Publish a prerelease
+        working-directory: artifacts
+        run: |
+          tag=host-v$(jq -r .version new.json)
+          base=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag
+          jq --arg base "$base" '.image.url = "\($base)/\(.image.url)" | .update.url = "\($base)/\(.update.url)"' new.json > release.json
+          gh release create "$tag" new.wsl new.closure.zst release.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title "Sandbox host $tag" --notes 'Experimental WSL host for the nixos-wsl-spike branch. It can be removed at any time.'

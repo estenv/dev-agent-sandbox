@@ -133,7 +133,7 @@ Keep files in `spike/nixos-wsl/` until Phase 4, then move them to `host/`.
   - Hold a named mutex around creation. Unregister only a distro that this run created and that failed its first check.
   - Keep: inspection never creates or starts the distro; help works without WSL; `disk` reports the VHD size.
   - Run everything through `/bin/sandbox-host-run`.
-  - For now take the image path from `OPEN_SHELL_DEV_SB_HOST_IMAGE`. Downloads come in Phase 2.
+  - Phase 2 replaced the image path variable with `release.json`; `OPEN_SHELL_DEV_SB_HOST_RELEASE` names another one.
 - [x] `scripts/windows_guest.py`: new SSH folder; `ProxyCommand` through `sandbox-host-run`; wording.
 - [x] **Python path in generated SSH configs.** `state.ssh_entry` and `ssh_config` store `sys.executable`. If that is a
       `/nix/store` path, SSH breaks after an update once the old system is cleaned up. It must be
@@ -170,7 +170,7 @@ Keep files in `spike/nixos-wsl/` until Phase 4, then move them to `host/`.
 - [ ] Two release files per version: the image, and a compressed export of the **full** system. The spike's update holds
       only the difference from one version, which fails for users who skip versions. Import ignores paths already present.
 - [ ] Publish on GitHub releases under `host-v*` tags. Not `v*`, which runs every live test. Limit is 2 GiB per file.
-- [ ] Update when the checkout pins another version and no sandbox runs; otherwise print one line and continue.
+- [ ] Update when the checkout pins a newer version and no sandbox runs; otherwise print one line and continue.
       Never stop a user's sandbox to update.
 - [ ] After a rollback, remember the failed version, tell the user once, and do not retry it on every command.
 - [ ] Verify the SHA-256 before import. Phase 1 imports the local file it is given, without a check.
@@ -230,18 +230,19 @@ Not covered by host updates: the WSL kernel (`wsl --update`), the sandbox image 
 OpenShell version. Separately, `AGENTS.md` says the next OpenShell version drops the Podman driver. It moved to
 <https://github.com/ai-openshell/desktop>, so that rule should be reviewed on its own.
 
-## Open questions
+## Answered questions
 
-1. Is publishing `host-v*` prereleases on the public repository acceptable before the merge? Phase 3 needs some download,
-   though a file copied by hand also works.
-2. Is there a company-managed Windows PC to test on?
+- Host images may be published as `host-v*` prereleases on the public repository before the merge. Delete them and their
+  tags (`gh release delete TAG --cleanup-tag`) once the cutover replaces them.
+- The maintainer has a company-managed Windows PC with administrator rights and has imported a custom distro there before.
 
 ## Notes for continuing this work
 
 - **Files:** `flake.nix` (images and updates), `update.sh`, `boot-guard.sh`, `health.sh`, `guest.sh` and `test.ps1`
   (Windows test), `.github/workflows/nixos-wsl-spike.yml`.
 - **CI:** every push to this branch runs the workflow; add `[skip ci]` for documentation. The host test runs only
-  `run` by default. Put `[recovery]` or `[full]` in the commit message to add the update tests or live suites. A manual trigger would need the
+  `run` by default. Put `[recovery]` or `[full]` in the commit message to add the update tests or live suites,
+  and `[publish]` to make the built host downloadable once the tests pass. A manual trigger would need the
   workflow on `main`.
 - **Logs:** `gh api --allow-escape-sequences repos/estenv/dev-agent-sandbox/actions/jobs/ID/logs`.
 - **Local builds:** Nix is not needed on the development machine. Run `docker.io/nixos/nix` in Podman with

@@ -2,7 +2,8 @@
 # Expects the build job's files in .\artifacts. Uses only the distros it creates; run it on a disposable machine.
 $ErrorActionPreference = 'Stop'
 $mode = $args[0]
-$distro = 'sandbox-host'
+$distro = 'openshell-dev-sb'
+$launcher = Join-Path $PSScriptRoot '..\..\sandbox.ps1'
 $peer = 'Ubuntu-24.04'
 $env:WSL_UTF8 = '1'
 $artifacts = (Resolve-Path 'artifacts').ProviderPath
@@ -22,11 +23,6 @@ function Step([string]$title, [scriptblock]$body) {
     $line = '{0} - {1} ({2:F0}s)' -f $result, $title, $lap.Elapsed.TotalSeconds
     Write-Host $line
     Add-Content $env:GITHUB_STEP_SUMMARY "- $line"
-}
-function Import-Image([string]$image) {
-    $null = New-Item -ItemType Directory -Force "$root\$distro"
-    & wsl.exe --import $distro "$root\$distro" "$artifacts\$image" --version 2
-    Assert ($LASTEXITCODE -eq 0) 'import failed'
 }
 # WSL stops an idle distro, so hold a session open, as the launcher would.
 function Start-Distro([string]$name, [string]$user) {
@@ -52,29 +48,46 @@ function Invoke-Run {
     Assert ($LASTEXITCODE -eq 0) "'$args' exited with $LASTEXITCODE"
     $output.Trim()
 }
-# What the launcher would do: install and restart. The host confirms a healthy update; another restart rolls back.
-function Update-Host([string]$closure, [string]$system) {
-    Invoke-Root "sandbox-host-update install $closure $system"
-    Assert ($LASTEXITCODE -eq 0) 'the update did not install'
-    foreach ($boot in 1..3) {
-        & wsl.exe --terminate $distro | Out-Host
-        Start-Distro $distro sandbox
-        & wsl.exe -d $distro -u sandbox --cd / --exec /bin/bash -lc sandbox-host-health | Out-Host
-        if ($LASTEXITCODE -eq 0) {
-            Write-Host "healthy on boot $boot"
-            Invoke-Root 'for _ in {1..30}; do [[ ! -e /var/lib/sandbox-host/previous ]] && exit; sleep 1; done; exit 1'
-            Assert ($LASTEXITCODE -eq 0) 'the host did not confirm a healthy update'
-            return
-        }
-        Write-Host "boot $boot is not healthy"
-    }
-    throw 'the host did not recover'
+# Use the launcher with one of the releases that the build job made.
+function Invoke-Launcher([string]$release) {
+    $env:OPEN_SHELL_DEV_SB_HOST_RELEASE = "$artifacts\$release.json"
+    & $launcher @args *>&1 | ForEach-Object { Write-Host "  $_"; "$_" } | Out-String
+}
+function Update-Host([string]$release, [string]$expected) {
+    $output = Invoke-Launcher $release setup
+    Assert ($LASTEXITCODE -eq 0) "the launcher exited with $LASTEXITCODE"
+    Assert ($output.Contains($expected)) "expected '$expected'"
+    Invoke-Root 'for _ in {1..30}; do [[ ! -e /var/lib/sandbox-host/previous ]] && exit; sleep 1; done; exit 1'
+    Assert ($LASTEXITCODE -eq 0) 'the host did not settle the update'
 }
 function Restart-Wsl { & wsl.exe --shutdown; Start-Sleep 5 }
 
 & wsl.exe --version
 if ($mode -eq 'run') {
-    Step 'import' { Import-Image 'new.wsl' }
+    $server = Start-Process python "-m http.server 8123 --bind 127.0.0.1 --directory `"$artifacts`"" -PassThru -WindowStyle Hidden
+    $web = Get-Content -Raw "$artifacts\new.json" | ConvertFrom-Json
+    $web.image.url = 'http://127.0.0.1:8123/new.wsl'
+    $web | ConvertTo-Json | Set-Content "$artifacts\web.json"
+    $downloads = "$env:LOCALAPPDATA\$distro\downloads"
+    Step 'a damaged download is refused' {
+        $sha = $web.image.sha256
+        $web.image.sha256 = '0' * 64
+        $web | ConvertTo-Json | Set-Content "$artifacts\damaged.json"
+        $web.image.sha256 = $sha
+        $output = Invoke-Launcher damaged setup
+        Assert ($LASTEXITCODE -eq 1) "the launcher exited with $LASTEXITCODE"
+        Assert ((& wsl.exe --list --quiet) -cnotcontains $distro) 'a damaged image was imported'
+        Assert (!(Test-Path "$downloads\$('0' * 64)")) 'the damaged file was kept'
+    }
+    # Python's server cannot resume, so this also covers starting again.
+    Step 'an interrupted download is completed' {
+        $null = New-Item -ItemType Directory -Force $downloads
+        Set-Content "$downloads\$($web.image.sha256)" 'partial'
+        $null = Invoke-Launcher web setup
+        Assert ($LASTEXITCODE -eq 0) "the launcher exited with $LASTEXITCODE"
+        Assert (!(Test-Path $downloads)) 'the download was not removed'
+    }
+    Stop-Process $server
     if ($failures.Count) { exit 1 }
     Step 'a first command reaches a stable Python path' {
         $python = Invoke-Run python3 -c 'import sys; print(sys.executable)'
@@ -101,10 +114,13 @@ if ($mode -eq 'run') {
         }
     }
 } else {
-    $paths = Get-Content -Raw "$artifacts\paths.json" | ConvertFrom-Json
-    Step 'import the previous release' { Import-Image 'old.wsl'; Start-Distro $distro sandbox; Guest prepare }
+    Step 'import the previous release' { $null = Invoke-Launcher old setup; Assert-Version 1; Guest prepare }
     if ($failures.Count) { exit 1 }
-    Step 'create a sandbox' { Guest create; Guest verify }
+    Step 'create a sandbox' {
+        $null = Invoke-Launcher old create dev --no-defaults
+        Assert ($LASTEXITCODE -eq 0) 'create failed'
+        Guest mark; Guest verify
+    }
     foreach ($try in 1..3) {
         Step "distro restart $try" { & wsl.exe --terminate $distro; Start-Distro $distro sandbox; Guest verify }
         Step "WSL shutdown $try" { Restart-Wsl; Start-Distro $distro sandbox; Guest verify }
@@ -134,14 +150,49 @@ if ($mode -eq 'run') {
     & wsl.exe --unregister peer-copy
     & wsl.exe --unregister $peer
     Write-Host '::endgroup::'
-    Step 'update to the next release' { Guest stop; Update-Host update.closure $paths.new; Assert-Version 2; Guest verify }
+    Step 'an update waits for a running sandbox' {
+        $output = Invoke-Launcher new setup
+        Assert ($output.Contains('after all sandboxes are stopped')) 'the update was not announced'
+        Assert-Version 1; Guest verify
+    }
+    Step 'an interrupted installation leaves the host as it was' {
+        Guest stop
+        $env:OPEN_SHELL_DEV_SB_HOST_RELEASE = "$artifacts\new.json"
+        $process = Start-Process pwsh "-NoProfile -File `"$launcher`" setup" -PassThru -NoNewWindow
+        foreach ($try in 1..120) {
+            & wsl.exe -d $distro -u root --cd / --exec /bin/sandbox-host-run pgrep -f 'nix-store --import' | Out-Null
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        Assert ($LASTEXITCODE -eq 0) 'the installation did not start'
+        Start-Sleep 2
+        & wsl.exe --terminate $distro
+        Assert ($process.WaitForExit(300000)) 'the launcher did not finish'
+        Assert-Version 1
+    }
+    Step 'update to the next release' { Update-Host new 'is up to date'; Assert-Version 2 }
+    Step 'Windows OpenSSH starts the updated host' {
+        & wsl.exe --terminate $distro
+        $marker = 'cat /sandbox/marker #' | & "$env:SystemRoot\System32\OpenSSH\ssh.exe" -T -o BatchMode=yes openshell-dev bash
+        Assert ($marker -ceq 'kept') "unexpected answer: $marker"
+        Guest verify
+    }
     Step 'the update persists' { Restart-Wsl; Start-Distro $distro sandbox; Assert-Version 2; Guest verify }
-    Step 'an unhealthy update rolls back' { Guest stop; Update-Host broken.closure $paths.broken; Assert-Version 2; Guest verify }
-    Step 'an unbootable update rolls back' { Guest stop; Update-Host broken.closure $paths.unbootable; Assert-Version 2; Guest verify }
+    Step 'older systems are removed' {
+        Invoke-Root 'ls -l /nix/var/nix/profiles; nix-store --verify --check-contents; [[ $(ls -d /nix/var/nix/profiles/system-*-link | wc -l) == 2 ]]'
+        Assert ($LASTEXITCODE -eq 0) 'expected the current and the previous system'
+    }
+    Step 'an unhealthy update rolls back' { Guest stop; Update-Host broken 'did not work'; Assert-Version 2; Guest verify }
+    Step 'a failed update is not tried again' {
+        Guest stop
+        $output = Invoke-Launcher broken setup
+        Assert ($LASTEXITCODE -eq 0 -and !$output.Contains('machine update') -and !$output.Contains('Updating')) 'the update was tried or reported again'
+    }
+    Step 'an unbootable update rolls back' { Update-Host unbootable 'did not work'; Assert-Version 2; Guest verify }
     Step 'the host still updates after rollbacks' {
         Guest stop
-        Update-Host update.closure $paths.new
-        Assert-Version 2
+        Update-Host next 'is up to date'
+        Assert-Version 5
         Restart-Wsl; Start-Distro $distro sandbox; Guest verify
     }
 }

@@ -2,6 +2,7 @@
 state=/var/lib/sandbox-host
 if [[ -f $state/previous ]]; then
     if [[ -f $state/tried ]]; then
+        readlink -f /nix/var/nix/profiles/system > "$state/failed"
         ln -sfn "$(< "$state/previous")" /nix/var/nix/profiles/system
         rm -f "$state/previous" "$state/tried"
         echo 'sandbox-host: restored the previous system' > /dev/kmsg || true
