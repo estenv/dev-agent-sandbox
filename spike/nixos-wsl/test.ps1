@@ -123,6 +123,7 @@ if ($mode -eq 'run') {
         Assert ($LASTEXITCODE -eq 0) 'could not install the SSH host'
         Guest mark; Guest verify
     }
+    if ($failures.Count) { exit 1 }
 }
 if ($mode -eq 'recovery') {
     foreach ($try in 1..3) {
