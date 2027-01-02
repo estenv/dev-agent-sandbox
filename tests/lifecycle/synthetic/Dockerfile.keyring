@@ -1,12 +1,16 @@
 # Minimal workload for tests/lifecycle/run-keyring.sh: keyring service without toolchains.
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
-RUN apt-get -o Acquire::Retries=5 update --error-on=any \
+COPY keyring-headless.control /tmp/keyring-headless/DEBIAN/control
+RUN chmod -R u=rwX,go=rX /tmp/keyring-headless \
+    && dpkg-deb --build /tmp/keyring-headless /tmp/keyring-headless.deb \
+    && apt-get -o Acquire::Retries=5 update --error-on=any \
     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 \
         install -y --no-install-recommends \
         dbus-daemon gnome-keyring libglib2.0-bin libsecret-tools python3 \
+        /tmp/keyring-headless.deb \
     && ln -s /usr/bin/python3 /usr/local/bin/python3 \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* /tmp/keyring-headless /tmp/keyring-headless.deb
 COPY keyring-service /usr/local/libexec/openshell-dev-sb-keyring
 COPY keyring-bus.conf /etc/openshell-dev-sb-keyring-bus.conf
 # No-op toolchain installers so stock-image creation skips .NET and uv provisioning.

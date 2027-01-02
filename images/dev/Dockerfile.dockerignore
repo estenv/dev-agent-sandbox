@@ -7,4 +7,5 @@
 !images/dev/install-toolchains.sh
 !images/dev/install-uv
 !images/dev/keyring-bus.conf
+!images/dev/keyring-headless.control
 !images/dev/keyring-service

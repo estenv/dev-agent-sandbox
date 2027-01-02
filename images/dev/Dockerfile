@@ -35,7 +35,11 @@ LABEL openshell-dev-sb.build=true
 
 # Install current Ubuntu packages, including security fixes, from the image's default
 # archive sources. apt verifies every index and package against the bundled keyring.
-RUN apt-get -o Acquire::Retries=5 update --error-on=any \
+# The stand-in package keeps gnome-keyring from installing GTK and systemd.
+RUN --mount=type=bind,source=images/dev/keyring-headless.control,target=/tmp/keyring-headless.control \
+    install -D -m 0644 /tmp/keyring-headless.control /tmp/keyring-headless/DEBIAN/control \
+    && dpkg-deb --build /tmp/keyring-headless /tmp/keyring-headless.deb \
+    && apt-get -o Acquire::Retries=5 update --error-on=any \
     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 upgrade -y \
     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 \
         install -y --no-install-recommends \
@@ -43,9 +47,10 @@ RUN apt-get -o Acquire::Retries=5 update --error-on=any \
         git gnome-keyring htop jq less libglib2.0-bin libgssapi-krb5-2 \
         libicu74 libsecret-tools libssl3t64 libstdc++6 nano openssh-client \
         patch ripgrep tmux tree tzdata unzip vim xz-utils zlib1g zoxide zsh \
+        /tmp/keyring-headless.deb \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd \
     && ln -sf /usr/bin/batcat /usr/local/bin/bat \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* /tmp/keyring-headless /tmp/keyring-headless.deb
 
 ARG TARGETARCH
 RUN --mount=type=bind,source=images/dev/install-toolchains.sh,target=/tmp/install-toolchains.sh \
