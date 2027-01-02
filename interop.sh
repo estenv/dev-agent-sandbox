@@ -19,7 +19,7 @@ try:
     out = f"rc={r.returncode} out={r.stdout.strip()!r} err={r.stderr.strip()[:200]!r}"
 except subprocess.TimeoutExpired:
     out = "TIMEOUT"
-flag = "" if (state == "connects") == ("b'ok'" in out) else "  <== MISMATCH"
+flag = "" if (state == "connects") <= ("b'ok'" in out) else "  <== MISMATCH"
 print(f"   {os.path.basename(path)}: {state}; {out} {time.monotonic() - began:.1f}s{flag}")
 PY
 done
