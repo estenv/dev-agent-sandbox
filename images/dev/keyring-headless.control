@@ -1,0 +1,8 @@
+Package: openshell-dev-sb-keyring-headless
+Version: 1
+Architecture: all
+Maintainer: dev-agent-sandbox <noreply@invalid>
+Provides: gcr (= 3.41.2), pinentry-gnome3, default-dbus-session-bus
+Description: Stand-in for the desktop packages gnome-keyring depends on
+ The sandbox runs its own session bus and unlocks the keyring without prompts,
+ so GTK, the prompt programs and systemd are not needed.
