@@ -85,7 +85,4 @@ ln -s "$toolchains/typescript/bin/tsc" "$toolchains/typescript/bin/tsserver" /us
 # uv environments in the workspace record this path. Use uv's minor-version link so they
 # keep working when an upgrade brings another patch release.
 ln -s "$python_store/cpython-${python_version%.*}-linux-x86_64-gnu/bin/python3" /usr/local/bin/python3
-# Environments from the first shared images recorded the 3.14.10 path instead.
-legacy_python="$python_store/cpython-3.14.10-linux-x86_64-gnu"
-[ -e "$legacy_python" ] || ln -s "cpython-3.14-linux-x86_64-gnu" "$legacy_python"
 ln -s python3 /usr/local/bin/python

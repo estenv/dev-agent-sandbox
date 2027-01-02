@@ -13,7 +13,7 @@ Neither replaces Windows-host live verification. CI runs `tests/verify.sh --stri
 
 ## Live suites on Linux and direct WSL
 
-- **Prerequisites:** [Linux/WSL sandbox prerequisites](../README.md#linux-and-existing-wsl-2-distros), `jq`, and util-linux `script` (for `core` and `keyring`).
+- **Prerequisites:** x64, Bash, Python 3.11+, OpenSSH, rootless Podman with an active user socket (`systemctl --user enable --now podman.socket`), Landlock (Linux 6.2 or later with `landlock` in the kernel's `lsm=` list), `jq`, and util-linux `script` (for `core` and `keyring`).
 - **Rules:** Confirm the active Podman environment is intended for testing, and run only one live suite at a time per host (including across `DEV_SB_STATE` directories and Windows-host checks). Failed cleanup retains test state for investigation. Running `live.sh` in a personal WSL distro does **not** verify the Windows launcher.
 
 ```sh
@@ -29,17 +29,18 @@ In GitHub Actions, pushing a `v*` tag runs every **Live Tests** job. To test bef
 
 ## Windows-host live verification
 
-Run from Windows PowerShell in the repo checkout with Podman 6+ (WSL 2 backend) in a signed-in desktop session (leave dialogs and the console window alone; ensure no `WSLENV`-forwarded Podman override redirects the guest):
+Run from Windows PowerShell in the repo checkout with WSL 2.5.1+ in a signed-in desktop session (leave dialogs and the console window alone; ensure no `WSLENV`-forwarded Podman override redirects it):
 
 ```powershell
 .\tests\lifecycle\live-windows.ps1                         # sandbox.ps1 + Windows OpenSSH + browser sign-in
-.\tests\lifecycle\live-windows-full.ps1                    # full Linux live suites inside the dedicated machine (~1h)
+.\tests\lifecycle\live-windows-full.ps1                    # full Linux live suites inside the WSL distro (~1h)
 .\tests\lifecycle\live-windows-full.ps1 modules opencode   # subset of live.sh arguments
 ```
 
-- Follow the Windows live boundary in [AGENTS.md](../AGENTS.md) (dedicated `openshell-dev-sb` machine only, never remove/reset the machine or user sandboxes, one live run at a time).
+- Follow the Windows live boundary in [AGENTS.md](../AGENTS.md) (dedicated `openshell-dev-sb` distro only, never remove it or user sandboxes, one live run at a time).
 - On `live-windows.ps1` failure, investigate, then clean up with `.\sandbox.ps1 remove NAME --delete-workspace` for `win-check` and `win-restored`. If an upgrade is pending, run `.\sandbox.ps1 upgrade revert --name win-check` first.
-- `live-windows-full.ps1` needs `jq` and util-linux `script` in the machine (prints the install command if missing) and shares machine memory with running sandboxes.
+- `live-windows-full.ps1` shares memory with running sandboxes.
+- To test another host build, name its `release.json` in `OPEN_SHELL_DEV_SB_HOST_RELEASE`. [`tests/host/test.ps1`](host/test.ps1) tests the distro itself and replaces it, so run it only on a disposable machine, as [`host.yml`](../.github/workflows/host.yml) does.
 - In GitHub Actions, run **Live Tests** with `windows` or `windows-full` (supports `suites`).
 
 Check manually when a change affects them:

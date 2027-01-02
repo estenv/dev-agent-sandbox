@@ -40,12 +40,12 @@ windows: Windows Host OS {
     ps: |md
       **sandbox.ps1**
 
-      wrapper script: runs commands in the VM,\
-      sets up the Podman machine
+      wrapper script: runs commands in WSL,\
+      sets up and updates the distro
     | {class: host-node}
   }
 
-  vm: WSL2 (Podman Machine) {
+  vm: WSL 2 distro (openshell-dev-sb) {
     class: vm
     label.near: top-center
     direction: down

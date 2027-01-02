@@ -1,6 +1,6 @@
 # Workspace backup and recovery
 
-Workspace archives contain all of `/sandbox`, including checkouts, tool state, and sandbox-local credentials—store them privately. Keep the launcher's host state private too (`${XDG_STATE_HOME:-$HOME/.local/state}/openshell-dev-sb` or `DEV_SB_STATE`).
+Workspace archives contain all of `/sandbox`, including checkouts, tool state, and sandbox-local credentials—store them privately. The launcher's state in the WSL distro (`~/.local/state/openshell-dev-sb`) is private too.
 
 ## Remove a sandbox
 
@@ -20,7 +20,7 @@ If Podman pruning deleted a stopped sandbox's containers (`gateway=missing`) but
 sandbox backup [ARCHIVE]
 ```
 
-On Windows, workspaces live in the dedicated `openshell-dev-sb` Podman machine—back up before removing or resetting it. Archives default to `NAME-YYYYMMDD-HHMM.tar.gz` in the current directory (existing files and symlinks are protected). Running sandboxes stop briefly for a consistent copy and restart automatically; stopped or retained workspaces stay offline.
+Workspaces live in the `openshell-dev-sb` WSL distro. `wsl --unregister openshell-dev-sb` permanently deletes all of them, so back up first. Archives default to `NAME-YYYYMMDD-HHMM.tar.gz` in the current directory (existing files and symlinks are protected). Running sandboxes stop briefly for a consistent copy and restart automatically; stopped or retained workspaces stay offline.
 
 ## Restore
 

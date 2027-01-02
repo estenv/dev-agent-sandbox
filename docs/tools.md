@@ -38,13 +38,13 @@ Overlay modules (`company/options/`, `local/options/`, `--option-dir`) appear in
 
 ### Browser sign-in
 
-Enabled by default on Windows and direct WSL 2; skipped on native Linux. Both require the Windows **OpenSSH Client** optional feature (direct WSL 2 also needs default WSL interop). Reconnects automatically across restarts and dropped connections.
+Enabled by default. Requires the Windows **OpenSSH Client** optional feature (your own WSL 2 distro also needs default WSL interop). Reconnects automatically across restarts and dropped connections.
 
 Manage with `sandbox browser status`, `disable`, and `enable`. When a sandbox tool requests a browser, the host prompt defaults to **No** and shows the origin, sandbox, URL, and any callback port—approve only requests you initiated. Temporary callback forwards expire after three minutes or on `stop`/`remove`.
 
 ### Shared SSH access and remote editors
 
-Run `sandbox ssh-config --install` once on the host (on Windows, keep personal files out of `%USERPROFILE%\.ssh\openshell-dev-sb\`). Each sandbox gets a pinned alias `openshell-NAME` (`sandbox status` shows it). Connecting starts a stopped sandbox unless you run `sandbox autostart disable`.
+Run `sandbox ssh-config --install` once (keep personal files out of `%USERPROFILE%\.ssh\openshell-dev-sb\`). Each sandbox gets a pinned alias `openshell-NAME` (`sandbox status` shows it). Connecting starts a stopped sandbox unless you run `sandbox autostart disable`.
 
 - **VS Code Remote - SSH:** Install the [Remote - SSH extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-ssh), add these host `settings.json` keys so VS Code uploads its server over SSH, then connect to `openshell-NAME` (Linux) and open `/sandbox`:
 
@@ -75,6 +75,6 @@ Run `sandbox serve PROGRAM` on the host to start a module's server detached on s
 
 ## .NET SDKs and workloads
 
-Every sandbox starts with a user-owned SDK at `/sandbox/.local/share/dotnet` (`$DOTNET_ROOT`), which persists across restarts, backups, restores (same architecture), and upgrades. .NET uses IPv4 only inside the sandbox, so reach local services on `localhost` or `127.0.0.1` rather than `[::1]`.
+Every sandbox starts with a user-owned SDK at `/sandbox/.local/share/dotnet` (`$DOTNET_ROOT`), which persists across restarts, backups, restores, and upgrades. .NET uses IPv4 only inside the sandbox, so reach local services on `localhost` or `127.0.0.1` rather than `[::1]`.
 
 The [network baseline](../policy/README.md) allows `dotnet-install.sh`, `dotnet workload install`/`update`, and read-only public NuGet. Install additional SDKs side by side with `bash dotnet-install.sh --azure-feed https://builds.dotnet.microsoft.com/dotnet --install-dir "$DOTNET_ROOT" --no-path --version VERSION` (download the script from `https://builds.dotnet.microsoft.com/dotnet/scripts/v1/dotnet-install.sh`, and pass `--skip-non-versioned-files` when adding an older SDK). Add private feed hosts through a [module](../policy/README.md#grant-more-access).

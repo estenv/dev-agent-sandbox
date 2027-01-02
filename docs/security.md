@@ -1,6 +1,6 @@
 # Security
 
-Each sandbox runs in an unprivileged rootless Podman container behind a per-sandbox OpenShell gateway and egress supervisor (inside a dedicated Podman machine on Windows). Host folders, host credentials, peer sandboxes, and the Podman socket are not mounted; SSH agent and X11 forwarding are off; forwarded ports bind only to host loopback; only the host can change network policy.
+Each sandbox runs in an unprivileged rootless Podman container behind a per-sandbox OpenShell gateway and egress supervisor inside a dedicated WSL 2 distro. Host folders, host credentials, peer sandboxes, and the Podman socket are not mounted; SSH agent and X11 forwarding are off; forwarded ports bind only to host loopback; only the host can change network policy.
 
 ## Common attack scenarios
 
@@ -15,7 +15,7 @@ Each sandbox runs in an unprivileged rootless Podman container behind a per-sand
 - **Persisting in shell or tooling:** A payload tampers with dotfiles, `PATH` tools, Git hooks, or agent instructions.
   *Mitigation:* Changes persist in `/sandbox`. By default, `sandbox remove` retains the workspace. Use `sandbox remove --delete-workspace` to permanently delete it.
 - **Abusing host browser sessions:** A script tries to open a phishing page or hijack OAuth in your signed-in host browser.
-  *Mitigation:* Browser handoff asks for explicit approval in a host prompt showing the URL and defaulting to **No** (disabled on native Linux). Approve only sign-ins you initiated.
+  *Mitigation:* Browser handoff asks for explicit approval in a host prompt showing the URL and defaulting to **No**. Approve only sign-ins you initiated.
 - **Misusing granted services (not blocked by the sandbox):** Prompt injection or a mistake uses sandbox logins to push bad code, alter CI, or edit issues on an allowed service.
   *Mitigation:* The sandbox cannot distinguish intended from injected actions on allowed services—rely on branch protection, code review, secret scoping, and runner restrictions.
 

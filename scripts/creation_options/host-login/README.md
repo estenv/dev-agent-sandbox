@@ -4,7 +4,7 @@ Uses the Azure CLI and GitHub CLI sign-ins on your computer, so you don't sign i
 
 ## Use
 
-1. Install Azure CLI (`az`), GitHub CLI (`gh`) or both on the host and sign in to each. On Windows, that means Windows itself. With direct WSL 2, it means the distro.
+1. Install Azure CLI (`az`), GitHub CLI (`gh`) or both on the host and sign in to each. The host is Windows itself, or your own WSL 2 distro if you run `./sandbox` there.
 2. Select the module in the `sandbox create` checklist.
 3. Check it with `sandbox status`. `host-login=ready` means everything is connected. Otherwise the status names each service with a problem.
 
