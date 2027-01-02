@@ -3,6 +3,7 @@ echo "-- $1, own socket ${WSL_INTEROP##*/}"
 for p in $(pgrep -f 'sandbox.py _|sleep infinity'); do
     echo "   worker $p $(tr '\0' ' ' < /proc/$p/cmdline | cut -c1-90) -> $(tr '\0' '\n' < /proc/$p/environ | grep '^WSL_INTEROP=')"
 done
+for p in $(pgrep -f '_ssh-proxy|ssh-proxy'); do echo "   proxy $p $(tr '\0' '\n' < /proc/$p/environ 2>/dev/null | grep '^WSL_INTEROP=')"; done
 for s in /run/WSL/*_interop; do
     python3 - "$s" <<'PY'
 import os, socket, subprocess, sys, time
@@ -15,7 +16,7 @@ except OSError as error:
 probe.close()
 began = time.monotonic()
 try:
-    r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", "echo ok"], env={**os.environ, "WSL_INTEROP": path}, stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+    r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", "[Console]::ReadLine()"], env={**os.environ, "WSL_INTEROP": path}, input=b"ok\n", capture_output=True, timeout=20)
     out = f"rc={r.returncode} out={r.stdout.strip()!r} err={r.stderr.strip()[:200]!r}"
 except subprocess.TimeoutExpired:
     out = "TIMEOUT"
