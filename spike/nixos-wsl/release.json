@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "system": "/nix/store/r27qsjqr4xxpky00y8z48f2275vv32si-nixos-system-nixos-26.11.20261231.32495c7",
+  "image": {
+    "url": "https://github.com/estenv/dev-agent-sandbox/releases/download/host-v2/new.wsl",
+    "size": 381117532,
+    "sha256": "93854ff0d27b1a2a9d923a97291f69744ba501a6496e853cd99af11e69def1c0"
+  },
+  "update": {
+    "url": "https://github.com/estenv/dev-agent-sandbox/releases/download/host-v2/new.closure.zst",
+    "size": 291428496,
+    "sha256": "82b22b6795d834c9517ae42adbc9c953e4bd1bc709467cc155ffd1e8fac9b3c3"
+  }
+}

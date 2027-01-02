@@ -1,7 +1,7 @@
 # Plan: replace the Podman machine with our own NixOS WSL distro
 
 Status: feasibility proven on GitHub's Windows runner. Phase 1 is done: the
-Windows launcher test and the full live suites pass without Podman on Windows. Next is Phase 2.
+Windows launcher test and the full live suites pass without Podman on Windows. Phase 2 works in CI, with some tests left. Next is a real PC.
 All work stays on the `nixos-wsl-spike`
 branch. Merging to `main` is not considered until the maintainer has used it for about a week of real work (Phase 3).
 
@@ -166,18 +166,22 @@ Keep files in `spike/nixos-wsl/` until Phase 4, then move them to `host/`.
 **Done when** a fresh Windows PC needs only the checkout and WSL, and an installed host updates and rolls back through
 `sandbox.ps1`.
 
-- [ ] `host/release.json`, pinned in the checkout: host version, system store path, and URL, size and SHA-256 of both files.
-- [ ] Two release files per version: the image, and a compressed export of the **full** system. The spike's update holds
+- [x] `spike/nixos-wsl/release.json` (moves to `host/` in Phase 4), pinned in the checkout: host version, system store path, and URL, size and SHA-256 of both files.
+- [x] Two release files per version: the image, and a compressed export of the **full** system. The spike's update holds
       only the difference from one version, which fails for users who skip versions. Import ignores paths already present.
-- [ ] Publish on GitHub releases under `host-v*` tags. Not `v*`, which runs every live test. Limit is 2 GiB per file.
-- [ ] Update when the checkout pins a newer version and no sandbox runs; otherwise print one line and continue.
+- [x] Publish on GitHub releases under `host-v*` tags. Not `v*`, which runs every live test. Limit is 2 GiB per file.
+- [x] Update when the checkout pins a newer version and no sandbox runs; otherwise print one line and continue.
       Never stop a user's sandbox to update.
-- [ ] After a rollback, remember the failed version, tell the user once, and do not retry it on every command.
-- [ ] Verify the SHA-256 before import. Phase 1 imports the local file it is given, without a check.
-- [ ] Resume or retry downloads, check free disk space, and delete files afterwards.
-- [ ] Clean up: keep the current and previous systems, remove older ones. Never remove the system that a rollback needs.
-- [ ] Tests: connect over Windows OpenSSH after an update and cleanup without running the launcher first; skip a version, interrupt the download, interrupt the install, kill WSL during the trial boot, full disk,
-      a real update after a rollback, and repeat both rollback cases 10 times.
+- [x] After a rollback, remember the failed version, tell the user once, and do not retry it on every command.
+- [x] Verify the SHA-256 before import.
+- [x] Resume or retry downloads, check free disk space, and delete files afterwards.
+- [x] Clean up: keep the current and previous systems, remove older ones. Never remove the system that a rollback needs.
+- [x] Tests in [run 53333190300](https://github.com/estenv/dev-agent-sandbox/actions/runs/53333190300): an update waits for a
+      running sandbox, an interrupted install leaves the host as it was, Windows OpenSSH starts the updated host, older
+      systems are removed, a version is skipped, and an unhealthy and an unbootable update roll back. The run published
+      `host-v2`, the first pinned release.
+- [ ] Tests still missing: resume a real GitHub download, full disk, a company proxy, kill WSL during the trial boot, and
+      10 repeats of both rollbacks.
 - [ ] Podman storage: a rollback restores software, not data. For each Podman minor or major change, test that the
       previous Podman still opens the storage. If not, say so in the release and require a backup first.
 
