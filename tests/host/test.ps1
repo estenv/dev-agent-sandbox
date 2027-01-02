@@ -123,8 +123,8 @@ if ($mode -eq 'run') {
             $image = $releases.pinned.image
             $null = New-Item -ItemType Directory -Force $downloads
             [IO.File]::WriteAllBytes("$downloads\$($image.sha256)", [byte[]]::new(300MB))
-            $output = Invoke-Launcher pinned setup
-            Assert ($LASTEXITCODE -eq 1 -and $output.Contains('download is damaged')) 'the download did not resume'
+            $null = Invoke-Launcher pinned setup
+            Assert ($LASTEXITCODE -eq 1 -and !(Test-Path "$downloads\$($image.sha256)")) 'the download did not resume'
             & curl.exe -fsSL --range 0-99999999 --output "$downloads\$($image.sha256)" $image.url
             $null = Invoke-Launcher pinned setup
             Assert ($LASTEXITCODE -eq 0) "the launcher exited with $LASTEXITCODE"
