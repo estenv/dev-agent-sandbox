@@ -1,0 +1,73 @@
+name: NixOS WSL Spike
+
+# Runs on pushes to the spike branch: a manual trigger needs the workflow on the default branch.
+on:
+  push:
+    branches: [nixos-wsl-spike]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nixos-wsl-spike
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'estenv/dev-agent-sandbox'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Build the images and updates
+        run: |
+          flake="path:$PWD/spike/nixos-wsl"
+          mkdir out
+          for name in old new broken unbootable old-image new-image; do
+            nix build "$flake#$name" -o "/tmp/$name"
+          done
+          sudo /tmp/old-image/bin/nixos-wsl-tarball-builder out/old.wsl
+          sudo /tmp/new-image/bin/nixos-wsl-tarball-builder out/new.wsl
+          closure() { for name in "$@"; do nix-store -qR "$(readlink -f "/tmp/$name")"; done | sort -u; }
+          # An update carries only the store paths that the installed host lacks.
+          nix-store --export $(comm -13 <(closure old) <(closure new)) > out/update.closure
+          nix-store --export $(comm -13 <(closure old new) <(closure broken unbootable)) > out/broken.closure
+          jq -n --arg new "$(readlink -f /tmp/new)" --arg broken "$(readlink -f /tmp/broken)" \
+            --arg unbootable "$(readlink -f /tmp/unbootable)" '$ARGS.named' > out/paths.json
+          ls -l out | tee -a "$GITHUB_STEP_SUMMARY"
+          gzip -c out/update.closure | wc -c | sed 's/^/compressed update: /' | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host
+          path: out
+          compression-level: 1
+          retention-days: 3
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [recovery, suites core keyring upgrade, suites modules]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: host
+          path: artifacts
+      - name: Update WSL
+        run: wsl.exe --update
+      - name: Test the host
+        run: .\spike\nixos-wsl\test.ps1 ${{ matrix.run }}
+      - name: Show host diagnostics
+        if: failure()
+        run: |
+          $env:WSL_UTF8 = '1'
+          wsl.exe --list --verbose
+          wsl.exe -d sandbox-host -u root --cd / --exec /bin/bash -lc 'systemctl --failed --no-pager; journalctl -b -p warning --no-pager | tail -80; dmesg | tail -40'
