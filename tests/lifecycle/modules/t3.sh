@@ -21,5 +21,6 @@ smoke_test() {
         ' "$HOME/.t3/userdata/settings.json"
 SH
     check_serve "$name" t3 "$(serve_port t3)"
-    sandbox serve --name "$name" t3 --logs | grep -q 'T3CODE_OTEL_SDK_DISABLED is set'
+    # Not grep -q: it exits at the first match, and the log command then fails on the closed pipe.
+    sandbox serve --name "$name" t3 --logs | grep 'T3CODE_OTEL_SDK_DISABLED is set' > /dev/null
 }
