@@ -25,6 +25,7 @@ function Step([string]$title, [scriptblock]$body) {
     Add-Content $env:GITHUB_STEP_SUMMARY "- $line"
 }
 function Import-Image([string]$image) {
+    $null = New-Item -ItemType Directory -Force "$root\$distro"
     & wsl.exe --import $distro "$root\$distro" "$artifacts\$image" --version 2
     Assert ($LASTEXITCODE -eq 0) 'import failed'
 }
@@ -46,10 +47,12 @@ function Restart-Wsl { & wsl.exe --shutdown; Start-Sleep 5 }
 & wsl.exe --version
 if ($mode -eq 'suites') {
     Step 'import' { Import-Image 'new.wsl'; Start-Distro $distro sandbox; Guest prepare }
+    if ($failures.Count) { exit 1 }
     foreach ($suite in $suites) { Step "live suite: $suite" { Guest live $suite } }
 } else {
     $paths = Get-Content -Raw "$artifacts\paths.json" | ConvertFrom-Json
     Step 'import the previous release' { Import-Image 'old.wsl'; Start-Distro $distro sandbox; Guest prepare }
+    if ($failures.Count) { exit 1 }
     Step 'create a sandbox' { Guest create; Guest verify }
     foreach ($try in 1..3) {
         Step "distro restart $try" { & wsl.exe --terminate $distro; Start-Distro $distro sandbox; Guest verify }
@@ -97,6 +100,7 @@ if ($mode -eq 'suites') {
     Write-Host '::group::control: two distros with user ID 1000'
     & wsl.exe --terminate $peer
     & wsl.exe --export $peer "$root\peer.tar"
+    $null = New-Item -ItemType Directory -Force "$root\peer-copy"
     & wsl.exe --import peer-copy "$root\peer-copy" "$root\peer.tar" --version 2
     Restart-Wsl
     Start-Distro $peer peer; Start-Distro peer-copy peer; Start-Sleep 20
