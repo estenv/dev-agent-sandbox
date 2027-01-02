@@ -1,10 +1,10 @@
-# Windows-host live test: Windows PowerShell -> sandbox.ps1 -> the dedicated WSL Podman machine.
+# Windows-host live test: Windows PowerShell -> sandbox.ps1 -> the dedicated WSL distro.
 # Follows a Windows developer: the development image, real toolchains and package restores, OpenSSH, uploads,
 # forwards, modules, an interactive shell, browser sign-in, a restart, backup, restore, upgrade, revert and removal. The modules are fixtures.
-# Requires Podman for Windows and a signed-in desktop. Uses two disposable sandboxes, installs the launcher's
+# Requires WSL 2 and a signed-in desktop. Uses two disposable sandboxes, installs the launcher's
 # SSH include, answers the approval dialogs, opens the default browser and a console window, and leaves
 # everything in place for investigation when it fails.
-# The machine stop check runs only when this script created the machine.
+# The distro stop check runs only when this script created the distro.
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).ProviderPath
 $launcher = Join-Path $repo 'sandbox.ps1'
@@ -12,13 +12,11 @@ $openssh = Join-Path $env:SystemRoot 'System32\OpenSSH'
 $name = 'win-check'
 $restored = 'win-restored'
 $sshAlias = "openshell-$name"
-$machineName = 'openshell-dev-sb'
-$distribution = "podman-$machineName"
+$distribution = 'openshell-dev-sb'
 $options = Join-Path $repo 'tests\lifecycle\upgrade-options'
 $sshDir = Join-Path $env:USERPROFILE '.ssh\openshell-dev-sb'
 $localPort = 18080
 $forwardUrl = "http://127.0.0.1:$localPort/marker.txt"
-$env:CONTAINERS_MACHINE_PROVIDER = 'wsl'
 $env:WSL_UTF8 = '1'
 # Windows PowerShell writes a byte order mark to native stdin when the console uses UTF-8, as on GitHub runners.
 [Console]::InputEncoding = New-Object Text.UTF8Encoding $false
@@ -41,6 +39,8 @@ function Invoke-Checked([scriptblock]$command) {
 function Invoke-Remote([string]$line, [string]$target = $sshAlias) {
     Invoke-Checked { "$line #" | & "$openssh\ssh.exe" -T -o BatchMode=yes $target bash }
 }
+# Run a program in the distro, outside any sandbox.
+function Invoke-Guest { & wsl.exe -d $distribution -u sandbox --cd / --exec /bin/sandbox-host-run @args }
 function Get-Sha256([string]$path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
 function Get-Url([string]$url) {
     try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 $url).Content.Trim() } catch { '' }
@@ -118,26 +118,22 @@ function Invoke-McpTool([string]$tool, [string]$arguments = '{}') {
 }
 
 Write-Host "PowerShell $($PSVersionTable.PSVersion)"
-$machines = @((& podman.exe machine list --format json) -join "`n" | ConvertFrom-Json | ForEach-Object { $_ })
-$fresh = !($machines | Where-Object Name -CEQ $machineName)
+$fresh = (& wsl.exe --list --quiet) -cnotcontains $distribution
 if ($fresh) {
     & $launcher status
     Assert ($LASTEXITCODE -eq 1) 'status without a machine should fail'
-    Assert ("$(& podman.exe machine list --format json)" -notlike "*$machineName*") 'status created a machine'
+    Assert ((& wsl.exe --list --quiet) -cnotcontains $distribution) 'status created a machine'
     Complete-Step 'inspection does not create the machine'
 }
 
 $null = Invoke-Checked { & $launcher setup }
 Complete-Step 'setup'
 
-$machine = ((& podman.exe machine inspect $machineName) -join "`n" | ConvertFrom-Json)[0]
-$guestUser = $machine.SSHConfig.RemoteUsername
-Assert ($machine.State -eq 'running' -and !$machine.Rootful -and $guestUser -and $guestUser -ne 'root') 'expected a running rootless machine'
 $distros = Invoke-Checked { & wsl.exe --list --verbose }
 Assert ($distros -match "(?m)$distribution\s+Running\s+2\s*$") 'expected a running WSL 2 distro'
-$guest = Invoke-Checked { & wsl.exe -d $distribution -u $guestUser --cd / --exec printenv WSL_DISTRO_NAME }
+$guest = Invoke-Checked { Invoke-Guest printenv WSL_DISTRO_NAME }
 Assert ($guest -ceq $distribution) 'unexpected WSL distro'
-$backend = Invoke-Checked { & wsl.exe -d $distribution -u $guestUser --cd / --exec podman info --format '{{.Host.Security.Rootless}} {{.Host.ServiceIsRemote}} {{.Host.RemoteSocket.Path}}' }
+$backend = Invoke-Checked { Invoke-Guest podman info --format '{{.Host.Security.Rootless}} {{.Host.ServiceIsRemote}} {{.Host.RemoteSocket.Path}}' }
 Assert ($backend -match '^true false .*/run/user/\d+/podman/podman\.sock$') 'expected local rootless Podman in the machine'
 Complete-Step 'dedicated backend'
 
@@ -150,6 +146,8 @@ Complete-Step 'create'
 
 $null = Invoke-Checked { & $launcher ssh-config --install }
 Assert (Test-Path "$sshDir\$sshAlias.conf") 'no Windows SSH config'
+# A host update can delete store paths, so a config that names one would stop working.
+Assert ((Get-Content -Raw "$sshDir\$sshAlias.conf") -notmatch '/nix/store') 'the Windows SSH config names a versioned path'
 Assert ((Invoke-Remote 'echo editor-stdin-ok; id -u') -ceq "editor-stdin-ok`n10001") 'stdin did not reach the sandbox shell'
 $argument = Invoke-Checked { & "$openssh\ssh.exe" -T -o BatchMode=yes $sshAlias "printf '%s|' 'two  words' '100%' '`$HOME'" }
 Assert ($argument -ceq 'two  words|100%|$HOME|') 'SSH command arguments changed'
@@ -284,10 +282,10 @@ exit `$LASTEXITCODE
 
 if ($fresh) {
     # As after a Windows reboot: inspection leaves the machine stopped and SSH brings everything back.
-    $null = Invoke-Checked { & podman.exe machine stop $machineName }
+    $null = Invoke-Checked { & wsl.exe --terminate $distribution }
     & $launcher status
     Assert ($LASTEXITCODE -eq 1) 'status with a stopped machine should fail'
-    Assert (((& podman.exe machine inspect $machineName) -join "`n" | ConvertFrom-Json)[0].State -eq 'stopped') 'status started the machine'
+    Assert ((& wsl.exe --list --running --quiet) -cnotcontains $distribution) 'status started the machine'
     Complete-Step 'machine stop'
 }
 Assert ((Invoke-Remote "cat '/sandbox/my folder/marker.txt'; secret-tool lookup key win-check") -ceq "from-windows`nwindows-secret") 'SSH did not start the sandbox with its files and keyring'

@@ -326,7 +326,7 @@ class WindowsSnapshotTests(unittest.TestCase):
             box = registered_sandbox(root, "dev", slot=1, workload_id=None)
             cache_ssh_key(box)
             request = {
-                "distribution": "podman-openshell-dev-sb",
+                "distribution": "openshell-dev-sb",
                 "guest_user": "user",
                 "wsl_exe": "C:/Windows/System32/wsl.exe",
             }
@@ -458,7 +458,6 @@ class LauncherReadOnlyParityTests(unittest.TestCase):
         ["upgrade", "--dry-run"],
         ["upgrade", "revert"],
         ["upgrade", "policy", "--name", "dev", "--dry-run"],
-        ["stop", "--machine"],
         ["stop", "dev"],
         ["create", "--help"],
         ["shell", "-h"],
@@ -515,27 +514,13 @@ Show-LocalHelp create
         }
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            podman, wsl, runner = (
-                root / "podman.exe",
-                root / "wsl.exe",
-                root / "run.ps1",
-            )
-            machine = json.dumps(
-                [
-                    {
-                        "Name": "openshell-dev-sb",
-                        "State": "running",
-                        "Rootful": False,
-                        "SSHConfig": {"RemoteUsername": "user"},
-                    }
-                ]
-            )
-            podman.write_text(f"#!/bin/sh\necho '{machine}'\n")
+            wsl, runner = root / "wsl.exe", root / "run.ps1"
             wsl.write_text(
-                '#!/bin/sh\nprintf "%s\\n" "$OPEN_SHELL_DEV_SB_WINDOWS_REQUEST"\n'
+                "#!/bin/sh\n"
+                'if [ "$1" = --list ]; then echo openshell-dev-sb; exit; fi\n'
+                'printf "%s\\n" "$OPEN_SHELL_DEV_SB_WINDOWS_REQUEST"\n'
             )
-            for program in (podman, wsl):
-                program.chmod(0o755)
+            wsl.chmod(0o755)
             runner.write_text(
                 "".join(f"& '{repo / 'sandbox.ps1'}' {line}\n" for line in cases),
                 encoding="utf-8",
@@ -556,69 +541,61 @@ Show-LocalHelp create
             list(cases.values()),
         )
 
-    def test_podman_6_is_required_only_to_create_or_start_the_machine(self):
+    def test_only_commands_that_need_a_machine_create_or_start_it(self):
         repo = Path(__file__).resolve().parents[2]
-        old = "requires Podman 6 or later, but Podman 5.8.2 is installed"
-        cases = (  # client, initial machine state, command, final machine state, expected error
-            ("podman.exe version 5.8.2", None, "create", None, old),
-            ("podman.exe version 5.8.2", "stopped", "create", "stopped", old),
-            ("podman.exe version 5.8.2", "running", "create", "running", None),
-            (
-                "podman.exe version 5.8.2",
-                None,
-                "status",
-                None,
-                "No sandbox machine exists yet",
-            ),
-            (
-                "podman.exe version 5.8.2",
-                "stopped",
-                "status",
-                "stopped",
-                "machine is stopped",
-            ),
-            ("podman.exe version 5.8.2", None, "create --help", None, None),
-            ("podman.exe version 6.0.0-rc1", None, "create", "running", None),
-            ("podman.exe version 10.1", "stopped", "create", "running", None),
-            (
-                "podman.exe version 6.1.0\nAPI version 5.8.0",
-                None,
-                "create",
-                "running",
-                None,
-            ),
-            ("custom build", None, "create", "running", None),
-            ("", "stopped", "create", "running", None),
+        new = "WSL version: 2.5.1.0\nKernel version: 6.18.58.1-1"
+        old = "WSL-versie: 2.4.13.0\nKernelversie: 5.15.167.4-1"
+        cases = (  # WSL version, initial machine state, command, final machine state, expected error
+            (old, None, "create", None, "requires WSL 2.5.1 or later, but 2.4.13"),
+            (old, "stopped", "create", "running", None),
+            (new, None, "create", "running", None),
+            (new, "stopped", "start", "running", None),
+            (new, None, "status", None, "No sandbox machine exists yet"),
+            (new, "stopped", "status", "stopped", "machine is stopped"),
+            (new, None, "create --help", None, None),
+            (new, "stopped", "create --help", "stopped", None),
+            (new, "stopped", "disk", "stopped", None),
+            ("unhealthy", None, "create", None, "was removed"),
+            ("", None, "create", None, "wsl --update"),
         )
-        # The state file holds the machine state and is missing until the machine exists.
-        podman_stub = """#!/bin/sh
+        # The state file holds the distro state and is missing until the distro exists.
+        stub = """#!/bin/sh
 cd "$(dirname "$0")"
-show() { echo "[{\\"Name\\":\\"openshell-dev-sb\\",\\"State\\":\\"$(cat state)\\",\\"Rootful\\":false,\\"SSHConfig\\":{\\"RemoteUsername\\":\\"user\\"}}]"; }
-case "$1 $2" in
-    "--version ") cat version ;;
-    "machine list") if [ -e state ]; then show; else echo '[]'; fi ;;
-    "machine inspect") show ;;
-    "machine init") echo stopped > state ;;
-    "machine start") echo running > state ;;
+case "$*" in
+    --version) grep . version ;;
+    *--running*) if grep -qs running state; then echo openshell-dev-sb; else exit 1; fi ;;
+    --list*) if [ -e state ]; then echo openshell-dev-sb; else echo 'No distros.'; exit 1; fi ;;
+    "--import openshell-dev-sb "*"/host.wsl --version 2") echo stopped > state ;;
+    "--unregister openshell-dev-sb") rm state ;;
+    *"--user sandbox "*"--exec /bin/sandbox-host-run "*) echo running > state; ! grep -q unhealthy version ;;
     *) exit 1 ;;
 esac
 """
-        for client, initial, command, final, error in cases:
+        for version, initial, command, final, error in cases:
             with (
-                self.subTest(client=client, initial=initial, command=command),
+                self.subTest(version=version, initial=initial, command=command),
                 tempfile.TemporaryDirectory() as directory,
             ):
                 root = Path(directory)
-                (root / "version").write_text(client + "\n")
+                (root / "version").write_text(version + "\n")
+                (root / "host.wsl").touch()
+                empty = {
+                    "url": "host.wsl",
+                    "size": 0,
+                    "sha256": hashlib.sha256().hexdigest(),
+                }
+                release = {
+                    "version": 2,
+                    "system": "/x",
+                    "image": empty,
+                    "update": empty,
+                }
+                (root / "release.json").write_text(json.dumps(release))
                 machine_state = root / "state"
                 if initial:
                     machine_state.write_text(initial)
-                for program, text in (
-                    ("podman.exe", podman_stub),
-                    ("wsl.exe", "#!/bin/sh\n"),
-                ):
-                    (root / program).write_text(text)
-                    (root / program).chmod(0o755)
+                (root / "wsl.exe").write_text(stub)
+                (root / "wsl.exe").chmod(0o755)
                 result = subprocess.run(
                     [
                         "pwsh",
@@ -637,6 +614,8 @@ esac
                         os.environ,
                         PATH=f"{root}{os.pathsep}{os.environ['PATH']}",
                         USERPROFILE=directory,
+                        LOCALAPPDATA=directory,
+                        OPEN_SHELL_DEV_SB_HOST_RELEASE=str(root / "release.json"),
                     ),
                 )
                 self.assertEqual(
@@ -732,7 +711,7 @@ class WindowsSshTests(unittest.TestCase):
     ProxyCommand /usr/bin/python3 /x/sandbox.py _ssh-proxy 0123456789abcdef '/x/state 50%%'
 """.replace("FINGERPRINT", SSH_FINGERPRINT)
     REQUEST: ClassVar[dict[str, str]] = {
-        "distribution": "podman-openshell-dev-sb",
+        "distribution": "openshell-dev-sb",
         "guest_user": "user",
         "wsl_exe": r"D:\Windows Folder\System32\wsl.exe",
     }
@@ -790,7 +769,8 @@ class WindowsSshTests(unittest.TestCase):
                 installed = entry.read_text()
                 self.assertIn("KnownHostsCommand none", installed)
                 self.assertIn(
-                    "openshell-dev-sb/*.conf", (ssh_dir / "config").read_text()
+                    f"{windows_guest.WINDOWS_SSH_DIR}/*.conf",
+                    (ssh_dir / "config").read_text(),
                 )
                 entry.write_text("old entry\n")
                 with mock.patch.object(sandbox, "cli"):
@@ -819,16 +799,17 @@ class WindowsSshTests(unittest.TestCase):
             text = (target / f"{state.ssh_alias(box)}.conf").read_text()
             (pin,) = target.glob("*.known_hosts")
             self.assertEqual(pin.read_text(), f"sandbox-test {SSH_KEY}\n")
-            prefix = '"D:/Windows Folder/System32/wsl.exe" -d podman-openshell-dev-sb -u user --cd / --exec '
+            prefix = '"D:/Windows Folder/System32/wsl.exe" -d openshell-dev-sb -u user --cd / --exec '
             self.assertIn(
-                f"UserKnownHostsFile ~/.ssh/openshell-dev-sb/{pin.name}", text
+                f"UserKnownHostsFile ~/.ssh/{windows_guest.WINDOWS_SSH_DIR}/{pin.name}",
+                text,
             )
             self.assertIn("GlobalKnownHostsFile none", text)
             self.assertIn("StrictHostKeyChecking yes", text)
             self.assertIn("HostKeyAlias sandbox-test", text)
             self.assertIn("KnownHostsCommand none", text)
             self.assertIn(
-                f"ProxyCommand {prefix}/usr/bin/env DEV_SB_WINDOWS=1 /usr/bin/python3 /x/sandbox.py "
+                f"ProxyCommand {prefix}/bin/sandbox-host-run /usr/bin/env DEV_SB_WINDOWS=1 /usr/bin/python3 /x/sandbox.py "
                 f'_ssh-proxy 0123456789abcdef "/x/state 50%%"',
                 text,
             )

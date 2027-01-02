@@ -49,7 +49,7 @@ DNS_HOST = re.compile(
 )
 LOOPBACK = {"127.0.0.1", "localhost"}
 UNAVAILABLE = "browser-unavailable"
-MANAGED_DISTRO = "podman-openshell-dev-sb"
+MANAGED_DISTRO = "openshell-dev-sb"
 DISTRO = re.compile(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,63}")
 SCRIPTS = Path(__file__).resolve().parent
 # The approval prompt wraps the URL into short lines and stops before it outgrows a dialog.
@@ -275,7 +275,7 @@ class WindowsDesktop:
         self.distro = distro
         self.helper = helper
         self.where = (
-            "in the Podman machine"
+            "in the sandbox machine"
             if helper or state.windows_launcher()
             else "in this WSL distro"
         )

@@ -100,7 +100,9 @@ run_shellcheck() {
 
     printf '%s\n' "${scripts[@]}"
     uvx --from "shellcheck-py==$SHELLCHECK_PY_VERSION" \
-        shellcheck --severity=warning --external-sources "${scripts[@]}"
+        shellcheck --severity=warning --external-sources "${scripts[@]}" || return
+    # The host build adds the first line of these.
+    uvx --from "shellcheck-py==$SHELLCHECK_PY_VERSION" shellcheck --shell=bash host/*.sh
 }
 
 run_step "ShellCheck ($SHELLCHECK_PY_VERSION)" run_shellcheck
@@ -116,7 +118,7 @@ run_pwsh_parse() {
     fi
 
     pwsh -NoProfile -Command '
-        foreach ($file in "sandbox.ps1", "scripts/windows_browser.ps1", "tests/lifecycle/live-windows.ps1", "tests/lifecycle/live-windows-full.ps1") {
+        foreach ($file in (git ls-files "*.ps1")) {
             $errors = $null
             $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file).Path, [ref]$null, [ref]$errors)
             if ($errors) { $errors; exit 1 }

@@ -1,4 +1,4 @@
-"""Run live.sh in the dedicated Podman machine from a copy of the Windows checkout.
+"""Run live.sh in the dedicated WSL distro from a copy of the Windows checkout.
 
 Started by live-windows-full.ps1. The copy has LF line endings and Linux file modes, and avoids
 slow access to the Windows drive. It is kept while failed runs have retained test state, which refers to it.
@@ -15,21 +15,12 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 import windows_guest
 
-DISTRO = "podman-openshell-dev-sb"
-PACKAGES = {"jq": "jq", "script": "util-linux-script"}
+DISTRO = "openshell-dev-sb"
 
 
 def main(argv):
     if os.environ.get("WSL_DISTRO_NAME") != DISTRO:
         sys.exit(f"Run this only in {DISTRO}, through live-windows-full.ps1.")
-    missing = [
-        package for command, package in PACKAGES.items() if not shutil.which(command)
-    ]
-    if missing:
-        sys.exit(
-            "The suites need extra tools in the Podman machine. Install them from PowerShell with:\n"
-            f"  wsl -d {DISTRO} -u root dnf install -y {' '.join(missing)}"
-        )
     os.umask(0o077)
     # /tmp is limited by memory, so keep workspace archives and other test state on disk.
     base = Path.home() / ".cache/openshell-dev-sb-tests"

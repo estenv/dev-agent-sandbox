@@ -69,19 +69,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - &install-podman
-        name: Install Podman
-        env:
-          VERSION: 6.2.1
-          SHA256: f53a29fccb6ff1ae999c293c20f340bdc13f7dfb1e6359fe7e67e7d2da5fa23c
-        run: |
-          $msi = "$env:RUNNER_TEMP\podman.msi"
-          curl.exe -fsSL --retry 3 -o $msi "https://github.com/podman-container-tools/podman/releases/download/v$env:VERSION/podman-installer-windows-amd64.msi"
-          if ($LASTEXITCODE) { throw 'Podman download failed.' }
-          if ((Get-FileHash $msi).Hash -ne $env:SHA256) { throw 'Podman checksum mismatch.' }
-          $install = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$msi`" /qn /norestart"
-          if ($install.ExitCode) { throw "Podman installer exited with $($install.ExitCode)." }
-          Add-Content $env:GITHUB_PATH "$env:LOCALAPPDATA\Programs\Podman"
+      - &update-wsl
+        name: Update WSL
+        run: foreach ($try in 1..5) { wsl.exe --update; if (!$LASTEXITCODE) { break }; Start-Sleep 30 }
 
       - name: Test the Windows launcher
         run: .\tests\lifecycle\live-windows.ps1
@@ -93,7 +83,7 @@ jobs:
           .\sandbox.ps1 logs win-check --gateway
 
   # The real suites with real module installs.
-  # One job: a second one would repeat the machine setup and image build, and a failure does not stop later suites.
+  # One job: a second one would repeat the setup and image build, and a failure does not stop later suites.
   windows-full:
     if: github.repository == 'estenv/dev-agent-sandbox' && (github.event_name == 'push' || inputs.target == 'windows-full')
     runs-on: windows-latest
@@ -104,13 +94,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - *install-podman
-
-      - name: Prepare the Podman machine
-        run: |
-          .\sandbox.ps1 setup
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          wsl.exe -d podman-openshell-dev-sb -u root dnf install -y jq util-linux-script
+      - *update-wsl
 
       - name: Run the suites
         env:

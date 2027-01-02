@@ -34,7 +34,7 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 
 if sys.platform == "win32":
-    raise unittest.SkipTest("browser_bridge runs inside the Linux Podman machine")
+    raise unittest.SkipTest("browser_bridge runs on Linux")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -751,7 +751,7 @@ class BrowserSessionTests(unittest.TestCase):
             session, _ = self._make_session()
             with (
                 patch.object(browser_bridge.WindowsDesktop, "launch") as launch,
-                self.assertRaisesRegex(RequestError, "in the Podman machine"),
+                self.assertRaisesRegex(RequestError, "in the sandbox machine"),
             ):
                 session.handle_request(
                     uuid.uuid4().hex, authorization_url(f"http://127.0.0.1:{port}/")

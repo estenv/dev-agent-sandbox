@@ -31,7 +31,7 @@ public static void Enter() {
 [OpenShellDevSb.Job]::Enter()
 $settings = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Request)) | ConvertFrom-Json
 
-# A process started from WSL can have the environment from when the Podman machine started. Read the user's
+# A process started from WSL can have the environment from when the sandbox machine started. Read the user's
 # current variables and search path, so newly installed programs and changed settings work.
 foreach ($variable in [Environment]::GetEnvironmentVariables('User').GetEnumerator()) {
     if ($variable.Key -ne 'Path') { [Environment]::SetEnvironmentVariable($variable.Key, $variable.Value) }

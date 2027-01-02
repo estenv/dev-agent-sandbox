@@ -2,9 +2,8 @@ $ErrorActionPreference = 'Stop'
 # PowerShell parses an unquoted a,b as an array. Restore the text the user typed.
 $args = @($args | ForEach-Object { if ($_ -is [array]) { $_ -join ',' } else { $_ } })
 $PSNativeCommandUseErrorActionPreference = $false
-$machineName = 'openshell-dev-sb'
-# Podman's WSL provider prefixes machine names that do not start with podman-.
-$distribution = "podman-$machineName"
+$distribution = 'openshell-dev-sb'
+$guestUser = 'sandbox'
 # Command groups and read-only commands, shared with scripts/sandbox.py.
 $commands = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'scripts\commands.json') | ConvertFrom-Json
 
@@ -13,7 +12,7 @@ if ($args.Count -eq 0 -or $args[0] -cin @('-h', '--help')) {
     Write-Output @"
 Usage: .\sandbox.ps1 COMMAND [ARG ...]
 
-Install Podman 6 or later for Windows with its WSL 2 backend, then run
+Install WSL 2 (wsl --install --no-distribution), then run
   .\sandbox.ps1 create
   .\sandbox.ps1 shell
 Optional: run .\sandbox.ps1 setup to prepare and check the machine separately.
@@ -65,68 +64,164 @@ function Show-LocalHelp([string]$command) {
     $usage = if ($entry) { $entry.Value } else { "$command [ARG ...]" }
     Write-Output "Usage: .\sandbox.ps1 $usage"
     if ($command -ceq 'setup') {
-        Write-Output 'Prepare and check the dedicated Podman WSL 2 machine.'
+        Write-Output 'Prepare and check the dedicated WSL 2 machine.'
         return
     }
     Write-Output "For full options, run .\sandbox.ps1 $command --help once the sandbox machine is running."
 }
 
-# Refuse a Podman client without the machine flags used below. Let Podman itself judge unreadable output.
-function Assert-PodmanClient([string]$program) {
-    # Unlike "podman version", "podman --version" never contacts the machine.
-    $output = (& $program --version) -join "`n"
-    if ($output -match '(?m)^podman\S* version v?([0-5]\.\S+)') {
-        throw "Creating or starting the $machineName Podman machine requires Podman 6 or later, but Podman $($Matches[1]) is installed. Update Podman, then retry."
+# Names of the registered distros. Older WSL versions ignore WSL_UTF8 and write UTF-16.
+function Get-Distribution([string[]]$filter) {
+    & $wsl.Source --list --quiet @filter | ForEach-Object { ($_ -replace "`0").Trim() } | Where-Object { $_ }
+}
+
+function Invoke-Locked([scriptblock]$body) {
+    $mutex = New-Object Threading.Mutex $false, "Local\$distribution-create"
+    try {
+        try { $null = $mutex.WaitOne() } catch [Threading.AbandonedMutexException] { }
+        & $body
+    } finally {
+        try { $mutex.ReleaseMutex() } catch { }
+        $mutex.Dispose()
+    }
+}
+
+# The machine release that this checkout pins. Tests name another file, which can refer to local files.
+function Get-HostRelease {
+    $path = $env:OPEN_SHELL_DEV_SB_HOST_RELEASE
+    if (!$path) { $path = Join-Path $PSScriptRoot 'host\release.json' }
+    $release = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+    foreach ($file in $release.image, $release.update) {
+        if ($file.url -cnotlike 'http*') { $file.url = Join-Path (Split-Path (Resolve-Path -LiteralPath $path).ProviderPath) $file.url }
+    }
+    $release
+}
+
+function Get-DownloadFolder { Join-Path (Join-Path $env:LOCALAPPDATA $distribution) 'downloads' }
+function Remove-HostDownload { Remove-Item -LiteralPath (Get-DownloadFolder) -Recurse -Force -ErrorAction SilentlyContinue }
+
+# Return the path of a release file whose checksum is correct. An interrupted download resumes.
+function Get-HostFile($file) {
+    $path = $file.url
+    if ($file.url -clike 'http*') {
+        $folder = Get-DownloadFolder
+        $null = New-Item -ItemType Directory -Force $folder
+        $path = Join-Path $folder $file.sha256
+        $size = { if (Test-Path -LiteralPath $path) { (Get-Item -LiteralPath $path).Length } else { 0 } }
+        $free = (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($folder))).AvailableFreeSpace
+        if ($free -lt $file.size + 4GB) { throw "The sandbox machine needs $([math]::Ceiling($file.size / 1GB + 4)) GB of free disk space on $([IO.Path]::GetPathRoot($folder))" }
+        Write-Host ('Downloading {0:F0} MB.' -f ($file.size / 1MB))
+        $curl = @('--fail', '--location', '--connect-timeout', '15', '--retry', '3', '--progress-bar', '--output', $path)
+        # curl does not read the Windows proxy settings.
+        $proxy = [Net.WebRequest]::GetSystemWebProxy().GetProxy([uri]$file.url)
+        if (!$env:HTTPS_PROXY -and $proxy -and $proxy -ne [uri]$file.url) {
+            $curl += @('--proxy', $proxy.AbsoluteUri, '--proxy-anyauth', '--proxy-user', ':')
+        }
+        $have = & $size
+        if ($have -gt 0 -and $have -lt $file.size) { & curl.exe @curl --continue-at - $file.url | Out-Host }
+        if ((& $size) -ne $file.size) {
+            # Nothing to resume, or the server or proxy cannot resume. Keep what a lost connection leaves behind.
+            if ($have -eq 0 -or $LASTEXITCODE -in 33, 36 -or (& $size) -gt $file.size) {
+                Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+                & curl.exe @curl $file.url | Out-Host
+            }
+            if ((& $size) -ne $file.size) { throw 'The sandbox machine download did not finish. Check the connection, then retry to continue it.' }
+        }
+    }
+    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $file.sha256) {
+        if ($file.url -clike 'http*') { Remove-Item -LiteralPath $path -Force }
+        throw 'The sandbox machine download is damaged. Retry to download it again.'
+    }
+    $path
+}
+
+function New-SandboxMachine {
+    if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') { throw 'The sandbox requires x64 Windows.' }
+    $version = (& $wsl.Source --version) -join "`n" -replace "`0"
+    if ($LASTEXITCODE -ne 0) { throw 'Install or update WSL with "wsl --install --no-distribution" or "wsl --update", then retry.' }
+    # Older versions lack the cgroup support that rootless Podman needs. The label before the version is localized.
+    if ($version -match '(\d+\.\d+\.\d+)' -and [version]$Matches[1] -lt [version]'2.5.1') {
+        throw "The sandbox requires WSL 2.5.1 or later, but $($Matches[1]) is installed. Run wsl --update, then retry."
+    }
+    $release = Get-HostRelease
+    Invoke-Locked {
+        if ((Get-Distribution) -ccontains $distribution) { return }
+        $image = Get-HostFile $release.image
+        Write-Host "Creating the dedicated WSL distro '$distribution'. This may take a few minutes."
+        $folder = Join-Path (Join-Path $env:LOCALAPPDATA $distribution) 'wsl'
+        $null = New-Item -ItemType Directory -Force $folder
+        & $wsl.Source --import $distribution $folder $image --version 2 | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw 'Could not create the sandbox machine. Check that "wsl --status" works, then retry.' }
+        & $wsl.Source --distribution $distribution --user $guestUser --cd / --exec /bin/sandbox-host-run sandbox-host-health | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            # It was created above, so it holds no workspaces yet.
+            & $wsl.Source --unregister $distribution | Out-Host
+            throw 'The new sandbox machine did not start correctly and was removed. Run wsl --shutdown, then retry.'
+        }
+        Remove-HostDownload
+    }
+}
+
+# Move the machine to the release that this checkout pins, if that is newer. Never stops a running sandbox.
+function Update-SandboxMachine {
+    $release = Get-HostRelease
+    $check = {
+        $answer = (& $wsl.Source --distribution $distribution --user $guestUser --cd / --exec /bin/sandbox-host-run sandbox-host-update check $release.version $release.system) | Select-Object -Last 1
+        if ($LASTEXITCODE -ne 0) { throw 'It could not be checked for updates.' }
+        $answer
+    }
+    $failed = "Sandbox machine update $($release.version) did not work, so the previous version was restored. Your sandboxes are unchanged. It will not be tried again."
+    $state = & $check
+    if ($state -ceq 'failed') { Write-Warning $failed }
+    if ($state -ceq 'busy') { Write-Host "Sandbox machine update $($release.version) is available. It installs with the first command after all sandboxes are stopped." }
+    if ($state -cnotin 'ready', 'installed') { return }
+    Invoke-Locked {
+        if ((& $check) -ceq 'ready') {
+            Write-Host "Updating the sandbox machine to version $($release.version). This may take a few minutes."
+            $file = Get-HostFile $release.update
+            & $wsl.Source --distribution $distribution --user root --cd (Split-Path $file) --exec /bin/sandbox-host-run sandbox-host-update install (Split-Path -Leaf $file) $release.system | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw 'The update could not be installed.' }
+            Remove-HostDownload
+        }
+        # Another command may have started a sandbox during the download. Then a later command restarts the machine.
+        if ((& $check) -cne 'installed') { return }
+        # The second restart returns to the previous system if the new one is unhealthy or cannot start.
+        foreach ($boot in 1..3) {
+            & $wsl.Source --terminate $distribution | Out-Null
+            & $wsl.Source --distribution $distribution --user $guestUser --cd / --exec /bin/sandbox-host-run sandbox-host-health | Out-Host
+            if ($LASTEXITCODE -eq 0) { break }
+        }
+        $state = & $check
+        if ($state -ceq 'current') { Write-Host 'The sandbox machine is up to date.' }
+        elseif ($state -ceq 'failed') { Write-Warning $failed }
+        else { throw 'The sandbox machine did not start correctly after the update.' }
     }
 }
 
 $commandHelp = $args.Count -ge 2 -and ($args -ccontains '-h' -or $args -ccontains '--help')
 if ($commandHelp -and $args[0] -ceq 'setup') { Show-LocalHelp 'setup'; exit 0 }
-$oldProvider = $env:CONTAINERS_MACHINE_PROVIDER
+$oldUtf8 = $env:WSL_UTF8
 $oldWslEnv = $env:WSLENV
 $oldRequest = $env:OPEN_SHELL_DEV_SB_WINDOWS_REQUEST
 $response = $null
 $readOnly = Test-ReadOnly $args
 try {
-    $podman = Get-Command podman.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     $wsl = Get-Command wsl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (!$podman -or !$wsl) {
+    if (!$wsl) {
         if ($commandHelp) { Show-LocalHelp $args[0]; exit 0 }
-        throw 'Install Podman 6 or later for Windows with its WSL 2 backend, then reopen PowerShell and retry.'
+        throw 'Install WSL 2 with "wsl --install --no-distribution", then retry.'
     }
     if ($PWD.Provider.Name -ne 'FileSystem') {
         throw 'Run the launcher from a Windows filesystem directory.'
     }
 
-    $env:CONTAINERS_MACHINE_PROVIDER = 'wsl'
-    $machinesJson = & $podman.Source machine list --format json
-    if ($LASTEXITCODE -ne 0) { throw 'Could not list Podman WSL machines.' }
-    $machines = ConvertFrom-Json -InputObject ($machinesJson -join "`n")
-    $machine = $machines | Where-Object Name -CEQ $machineName
-    if (!$machine) {
+    $env:WSL_UTF8 = '1'
+    if ((Get-Distribution) -cnotcontains $distribution) {
         if ($commandHelp) { Show-LocalHelp $args[0]; exit 0 }
         if ($readOnly) { throw "No sandbox machine exists yet. Run .\sandbox.ps1 create to make your first sandbox." }
-        Assert-PodmanClient $podman.Source
-        Write-Host "Creating the dedicated Podman machine '$machineName'. This may take a few minutes."
-        & $podman.Source machine init --provider wsl --rootful=false --update-connection=false $machineName
-        if ($LASTEXITCODE -ne 0) {
-            throw 'Could not create the sandbox machine. Complete Podman Windows/WSL 2 setup and retry.'
-        }
+        New-SandboxMachine
     }
-
-    for ($attempt = 0; ; $attempt++) {
-        $machineJson = & $podman.Source machine inspect $machineName
-        if ($LASTEXITCODE -ne 0) { throw "Could not inspect '$machineName'." }
-        $machine = (ConvertFrom-Json -InputObject ($machineJson -join "`n"))[0]
-        if ($machine.State -ne 'starting') { break }
-        if ($commandHelp) { Show-LocalHelp $args[0]; exit 0 }
-        if ($attempt -ge 20) { throw "The '$machineName' machine is still starting. Retry shortly." }
-        Start-Sleep -Milliseconds 500
-    }
-    $guestUser = $machine.SSHConfig.RemoteUsername
-    if ($machine.Rootful -or !$guestUser -or $guestUser -eq 'root') {
-        throw "The machine '$machineName' must be configured for rootless Podman."
-    }
+    $running = (Get-Distribution '--running') -ccontains $distribution
     $diskReport = $args.Count -eq 1 -and $args[0] -ceq 'disk'
     if ($diskReport -or ($args.Count -eq 2 -and $args[0] -ceq 'disk' -and $args[1] -ceq '--cleanup')) {
         $distro = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss\*' -ErrorAction SilentlyContinue |
@@ -136,17 +231,19 @@ try {
             $vhd = Get-Item -LiteralPath (Join-Path $distro.BasePath $vhdName) -ErrorAction SilentlyContinue
             if ($vhd) { Write-Output ("Windows virtual disk (${distribution}): {0:F1} GiB" -f ($vhd.Length / 1GB)) }
         }
-        if ($diskReport -and $machine.State -ne 'running') {
-            Write-Output "The $machineName machine is stopped. Podman usage is available while it is running."
+        if ($diskReport -and !$running) {
+            Write-Output "The sandbox machine is stopped. Podman usage is available while it is running."
             exit 0
         }
     }
-    if ($machine.State -ne 'running') {
+    # Any other command starts a stopped distro.
+    if (!$running) {
         if ($commandHelp) { Show-LocalHelp $args[0]; exit 0 }
         if ($readOnly) { throw "The sandbox machine is stopped, so its sandboxes are stopped. Run .\sandbox.ps1 start to start them." }
-        Assert-PodmanClient $podman.Source
-        & $podman.Source machine start --no-info --update-connection=false $machineName
-        if ($LASTEXITCODE -ne 0) { throw "Could not start '$machineName'." }
+    }
+    if (!$readOnly -and !$commandHelp) {
+        # An update that cannot be downloaded must not block work.
+        try { Update-SandboxMachine } catch { Write-Warning "The sandbox machine was not updated: $($_.Exception.Message)" }
     }
 
     # A shell that starts its sandbox first runs a separate step, so the browser
@@ -183,7 +280,7 @@ try {
             wsl_exe = $wsl.Source
             host_clis = $hostClis
         } | ConvertTo-Json -Compress
-        & $wsl.Source --distribution $distribution --user $guestUser --cd $PSScriptRoot --exec python3 -B scripts/windows_guest.py
+        & $wsl.Source --distribution $distribution --user $guestUser --cd $PSScriptRoot --exec /bin/sandbox-host-run python3 -B scripts/windows_guest.py
         $result = $LASTEXITCODE
         if ((Get-Item -LiteralPath $response).Length) {
             $handoff = Get-Content -Raw -LiteralPath $response | ConvertFrom-Json
@@ -192,7 +289,6 @@ try {
                 $steps[1] = [string[]]@('shell', [string]$handoff.resolved_name)
             }
             foreach ($browserId in $handoff.browser_ids) {
-                if ($guestUser -notmatch '^[A-Za-z0-9_.-]+$') { throw 'Unexpected Podman machine user name.' }
                 $request = ConvertFrom-Json $env:OPEN_SHELL_DEV_SB_WINDOWS_REQUEST
                 $request.args = @('_browser-service', $browserId)
                 $request.stage = $false
@@ -201,7 +297,7 @@ try {
                 # Keep a Windows-owned WSL interop session alive independently of
                 # this terminal. A guest lock makes repeated starts idempotent.
                 $service = [Diagnostics.ProcessStartInfo]::new($wsl.Source, (
-                    "--distribution $distribution --user $guestUser --cd `"$PSScriptRoot`" --exec python3 -B scripts/windows_guest.py"
+                    "--distribution $distribution --user $guestUser --cd `"$PSScriptRoot`" --exec /bin/sandbox-host-run python3 -B scripts/windows_guest.py"
                 ))
                 $service.UseShellExecute = $false
                 $service.CreateNoWindow = $true
@@ -232,7 +328,7 @@ try {
     [Console]::Error.WriteLine("sandbox: $($_.Exception.Message)")
     exit 1
 } finally {
-    $env:CONTAINERS_MACHINE_PROVIDER = $oldProvider
+    $env:WSL_UTF8 = $oldUtf8
     $env:WSLENV = $oldWslEnv
     $env:OPEN_SHELL_DEV_SB_WINDOWS_REQUEST = $oldRequest
     if ($response) { Remove-Item -LiteralPath $response -Force -ErrorAction SilentlyContinue }
