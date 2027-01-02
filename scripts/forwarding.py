@@ -54,23 +54,11 @@ def forward_is_active(sandbox, entry):
     # A stale PID can belong to another process. Match the argv tail used to launch
     # the forward (argv[0] may differ if the CLI re-execs) before reporting or signalling it.
     tail = forward_args(sandbox, entry.get("local_port"), entry.get("remote_port"))[1:]
-    if Path("/proc/self").exists():
-        try:
-            argv = Path(f"/proc/{pid}/cmdline").read_bytes().rstrip(b"\0").split(b"\0")
-        except OSError:
-            return False
-        return argv[-len(tail) :] == [os.fsencode(arg) for arg in tail]
-    # No procfs (macOS): ps joins argv with spaces, and none of the tail's arguments contain one.
-    result = subprocess.run(
-        ["ps", "-ww", "-o", "command=", "-p", str(pid)],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=5,
-    )
-    return result.returncode == 0 and result.stdout.rstrip("\n").endswith(
-        " " + " ".join(tail)
-    )
+    try:
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().rstrip(b"\0").split(b"\0")
+    except OSError:
+        return False
+    return argv[-len(tail) :] == [os.fsencode(arg) for arg in tail]
 
 
 def load_forwards(sandbox, *, read_only=False):

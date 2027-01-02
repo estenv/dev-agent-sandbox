@@ -527,19 +527,17 @@ def upgrade_policy(args, sandbox):
             ) from error
 
 
-def upgrade_command(
-    args, root, ops, *, target=None, start_machine=False, sync_host_ssh=None
-):
+def upgrade_command(args, root, ops, *, target=None, sync_host_ssh=None):
     operation = args.operation
     if operation is None:
-        ops.require_local_podman(start_machine=True)
+        ops.require_local_podman()
         upgrade(args, root, ops, target)
         return
     sandbox = target or state.select_sandbox(root, args.name)
     if args.dry_run and operation != "policy":
         ops.require_local_podman(require_socket=False)
     else:
-        ops.require_local_podman(start_machine=start_machine and not args.dry_run)
+        ops.require_local_podman()
     if operation == "policy":
         resumed = False
         if not args.dry_run:

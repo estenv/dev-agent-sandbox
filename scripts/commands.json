@@ -40,7 +40,6 @@
     {"command": "keyring", "operations": ["status"]},
     {"command": "policy", "operations": ["get", "list", "lint"]},
     {"command": "remove", "all": ["--dry-run"]},
-    {"command": "upgrade", "all": ["--dry-run"], "any": ["revert", "finalize", "policy"]},
-    {"command": "stop", "all": ["--machine"]}
+    {"command": "upgrade", "all": ["--dry-run"], "any": ["revert", "finalize", "policy"]}
   ]
 }

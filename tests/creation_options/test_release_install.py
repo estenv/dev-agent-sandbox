@@ -4,7 +4,6 @@ import os
 import platform
 import re
 import subprocess
-import sys
 import tarfile
 import tempfile
 import unittest
@@ -15,9 +14,10 @@ HELPER = ROOT / "images/dev/install-release.bash"
 IMAGE_HELPER = "/usr/local/libexec/openshell-dev-sb/install-release.bash"
 ORCA_INSTALLER = ROOT / "scripts/creation_options/orca/install"
 
-ARCH_MAP = {"x86_64": ("x64", "arm64"), "aarch64": ("arm64", "x64")}
 ORCA_RELEASES = "https://github.com/stablyai/orca/releases/"
 ORCA_SUMS = "orca-server-sha256sums.txt"
+ORCA_ASSET = "orca-server-linux-x64.tar.gz"
+ORCA_OTHER_ASSET = "orca-desktop-linux-x64.tar.gz"
 
 # Serves FAKE_RELEASES/vX.Y.Z/FILE for .../releases/download/vX.Y.Z/FILE and answers the
 # .../releases/latest/download/FILE redirect with FAKE_RELEASES/latest; logs each URL.
@@ -58,16 +58,12 @@ def make_archive(path, top, files):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def orca_pin_for_arch(machine):
+def orca_pin():
     text = ORCA_INSTALLER.read_text(encoding="utf-8")
-    version_match = re.search(r"^pinned_version=(\S+)$", text, re.MULTILINE)
-    block_match = re.search(
-        rf"^\s*{re.escape(machine)}\)\s*(.*?);;", text, re.MULTILINE | re.DOTALL
-    )
-    assert version_match is not None and block_match is not None
-    sha_match = re.search(r"pinned_sha256=[0-9a-f]{64}", block_match.group(1))
-    assert sha_match is not None
-    return version_match.group(1), sha_match.group(0)
+    version = re.search(r"^pinned_version=(\S+)$", text, re.MULTILINE)
+    checksum = re.search(r"^pinned_sha256=[0-9a-f]{64}$", text, re.MULTILINE)
+    assert version is not None and checksum is not None
+    return version.group(1), checksum.group(0)
 
 
 def bump_patch(version, delta):
@@ -75,10 +71,10 @@ def bump_patch(version, delta):
     return f"{major}.{minor}.{patch + delta}"
 
 
-def orca_archive(path, version, arch_tag):
+def orca_archive(path, version):
     return make_archive(
         path,
-        f"orca-server-{version}-linux-{arch_tag}",
+        f"orca-server-{version}-linux-x64",
         {
             "VERSION": f"orca {version}\norcad 0.1.0\n".encode(),
             "bin/orca-ide": f"#!/bin/sh\necho {version}\n".encode(),
@@ -86,10 +82,10 @@ def orca_archive(path, version, arch_tag):
     )
 
 
-def t3_archive(path, version, arch_tag):
+def t3_archive(path, version):
     return make_archive(
         path,
-        f"t3-{version}-linux-{arch_tag}",
+        f"t3-{version}-linux-x64",
         {
             "client/index.html": b"<html></html>\n",
             "t3": f"#!/bin/sh\necho t3 v{version}\n".encode(),
@@ -115,8 +111,8 @@ def stage_installer(module, home, assets, replace=()):
 
 
 @unittest.skipUnless(
-    sys.platform.startswith("linux") and platform.machine() in ARCH_MAP,
-    "runs in-image Linux x86_64/aarch64 scripts",
+    platform.machine() == "x86_64",
+    "runs in-image x86-64 scripts",
 )
 class ReleaseInstallTests(unittest.TestCase):
     def setUp(self):
@@ -129,9 +125,6 @@ class ReleaseInstallTests(unittest.TestCase):
             path.mkdir()
         (self.bin / "curl").write_text(FAKE_CURL, encoding="utf-8")
         (self.bin / "curl").chmod(0o755)
-        self.arch_tag, self.other_arch_tag = ARCH_MAP[platform.machine()]
-        self.orca_asset = f"orca-server-linux-{self.arch_tag}.tar.gz"
-        self.other_orca_asset = f"orca-server-linux-{self.other_arch_tag}.tar.gz"
         self.replace = ()
 
     def env(self):
@@ -169,11 +162,9 @@ class ReleaseInstallTests(unittest.TestCase):
         """Publish a fake Orca release with its sums file; return the archive digest."""
         release = self.releases / f"v{version}"
         release.mkdir()
-        actual = orca_archive(
-            release / self.orca_asset, archive_version or version, self.arch_tag
-        )
+        actual = orca_archive(release / ORCA_ASSET, archive_version or version)
         (release / ORCA_SUMS).write_text(
-            f"{digest or actual}  {self.orca_asset}\n0000  {self.other_orca_asset}\n",
+            f"{digest or actual}  {ORCA_ASSET}\n0000  {ORCA_OTHER_ASSET}\n",
             encoding="utf-8",
         )
         return actual
@@ -186,7 +177,7 @@ class ReleaseInstallTests(unittest.TestCase):
         return (self.home / ".local/bin/orca-ide").resolve()
 
     def test_orca_default_install_uses_pinned_checksum_and_keeps_updates(self):
-        pinned, pin_line = orca_pin_for_arch(platform.machine())
+        pinned, pin_line = orca_pin()
         newer = bump_patch(pinned, 3)
         digest = self.publish_orca(pinned)
 
@@ -210,7 +201,7 @@ class ReleaseInstallTests(unittest.TestCase):
         # The pinned install never reads the sums file.
         self.assertEqual(
             set(self.orca_downloads()),
-            {ORCA_RELEASES + f"download/v{pinned}/{self.orca_asset}"},
+            {ORCA_RELEASES + f"download/v{pinned}/{ORCA_ASSET}"},
         )
 
         # Update to the latest release via the installed updater, checked against its sums file.
@@ -263,11 +254,11 @@ class ReleaseInstallTests(unittest.TestCase):
     def test_orca_update_refuses_bad_releases_invalid_versions_and_foreign_launchers(
         self,
     ):
-        pinned, _ = orca_pin_for_arch(platform.machine())
+        pinned, _ = orca_pin()
         v_bad_sum = bump_patch(pinned, 1)
         v_bad_ver = bump_patch(pinned, 2)
         v_good = bump_patch(pinned, 3)
-        v_missing_arch = bump_patch(pinned, 4)
+        v_missing_asset = bump_patch(pinned, 4)
         v_missing_release = bump_patch(pinned, 5)
 
         self.publish_orca(v_bad_sum, digest="0" * 64)
@@ -279,13 +270,13 @@ class ReleaseInstallTests(unittest.TestCase):
         self.assertNotEqual(self.run_orca_updater(v_bad_ver).returncode, 0)
         self.assertFalse((self.home / f".local/lib/orca-server/{v_bad_ver}").exists())
 
-        (self.releases / f"v{v_missing_arch}").mkdir()
-        (self.releases / f"v{v_missing_arch}" / ORCA_SUMS).write_text(
-            f"0000  {self.other_orca_asset}\n", encoding="utf-8"
+        (self.releases / f"v{v_missing_asset}").mkdir()
+        (self.releases / f"v{v_missing_asset}" / ORCA_SUMS).write_text(
+            f"0000  {ORCA_OTHER_ASSET}\n", encoding="utf-8"
         )
         self.assertIn(
-            f"No {self.orca_asset} checksum",
-            self.run_orca_updater(v_missing_arch).stderr,
+            f"No {ORCA_ASSET} checksum",
+            self.run_orca_updater(v_missing_asset).stderr,
         )
         self.assertNotEqual(self.run_orca_updater(v_missing_release).returncode, 0)
 
@@ -321,7 +312,7 @@ class ReleaseInstallTests(unittest.TestCase):
     def test_t3_install_accepts_upstream_update_script_and_rejects_changed_release(
         self,
     ):
-        t3_archive(self.assets / "t3-0.1.14.tar.gz", "0.1.14", self.arch_tag)
+        t3_archive(self.assets / "t3-0.1.14.tar.gz", "0.1.14")
         result = self.run_install("t3")
         self.assertEqual(result.returncode, 0, result.stderr)
         versions = self.home / ".t3/runtime/versions"

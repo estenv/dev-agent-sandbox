@@ -1,7 +1,0 @@
-#!/bin/sh
-# Test-only: answer `podman machine` from tests/macos/machine.py and pass the rest to Homebrew's podman.
-if [ "${1:-}" = machine ]; then
-    shift
-    exec python3 "$(dirname -- "$0")/../machine.py" "$@"
-fi
-exec "${REAL_PODMAN:-/opt/homebrew/bin/podman}" "$@"

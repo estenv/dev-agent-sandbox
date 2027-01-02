@@ -9,7 +9,6 @@ import select
 import shlex
 import socket
 import subprocess
-import sys
 import threading
 import time
 from contextlib import ExitStack, contextmanager
@@ -155,11 +154,11 @@ def url_lines(url):
     return lines
 
 
-def approval_prompt(name, url, port, browser):
+def approval_prompt(name, url, port):
     """The text the desktop shows: the origin first, then the full URL that will be opened."""
     origin, _, _ = browser_target(url)
     lines = [
-        f"Open {displayable(origin)} in {browser} for sandbox '{displayable(name)}'?",
+        f"Open {displayable(origin)} in your Windows browser for sandbox '{displayable(name)}'?",
         "",
         "Full address:",
         *url_lines(url),
@@ -267,10 +266,6 @@ def interop_env():
 
 
 class WindowsDesktop:
-    label = "Windows"
-    browser = "your Windows browser"
-    no_ssh = "Install the Windows OpenSSH Client optional feature to forward browser callbacks."
-
     def __init__(self, distro, helper=None):
         """helper is a Windows path from sandbox.ps1; the direct WSL path converts this checkout's copy."""
         if not isinstance(distro, str) or not DISTRO.fullmatch(distro):
@@ -285,9 +280,15 @@ class WindowsDesktop:
             else "in this WSL distro"
         )
 
-    @staticmethod
-    def probe_addresses(localhost):
-        return ["127.0.0.1"]
+    def check_port(self, port):
+        """Refuse a port with a local listener, which WSL may publish into Windows."""
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                raise RequestError(
+                    f"The callback port is occupied {self.where}. Retry sign-in."
+                ) from None
 
     def forward_fields(self, sandbox, key, config):
         proxy = state.ssh_proxy_args(sandbox)
@@ -340,29 +341,6 @@ class WindowsDesktop:
         )
 
 
-class MacDesktop:
-    label = "macOS"
-    browser = "your browser"
-    no_ssh = "The macOS ssh client is unavailable. Restore /usr/bin/ssh to forward browser callbacks."
-    where = "on this Mac"
-
-    @staticmethod
-    def probe_addresses(localhost):
-        from macos_browser import loopback_addresses
-
-        return loopback_addresses(localhost)
-
-    def forward_fields(self, sandbox, key, config):
-        # The generated config pins the sandbox host key through KnownHostsCommand.
-        return {"ssh_args": ["-F", str(config), state.ssh_alias(sandbox)]}
-
-    def check(self):
-        return None
-
-    def launch(self, data):
-        return popen([sys.executable, "-I", str(SCRIPTS / "macos_browser.py")], data)
-
-
 def wsl_distro():
     name = os.environ.get("WSL_DISTRO_NAME")
     if name and (
@@ -377,8 +355,6 @@ def desktop(windows_helper=None):
     """The desktop for this launcher, from trusted launcher state; None on native Linux."""
     if windows_helper or state.windows_launcher():
         return WindowsDesktop(MANAGED_DISTRO, windows_helper)
-    if sys.platform == "darwin":
-        return MacDesktop()
     distro = wsl_distro()
     return WindowsDesktop(distro) if distro else None
 
@@ -463,7 +439,6 @@ class BrowserSession:
             raise RequestError(str(error) + ".") from None
         set_unavailable(self.sandbox, None)  # The desktop is reachable again.
         keep = False
-        label = self.desktop.label
         try:
             output = FrameReader(process.stdout)
             until = time.monotonic() + timeout
@@ -473,7 +448,7 @@ class BrowserSession:
                     raw = output.read(0.15)
                 except EOFError:
                     raise RequestError(
-                        f"The {label} browser helper stopped before reporting success."
+                        "The Windows browser helper stopped before reporting success."
                     ) from None
                 if raw is None:
                     continue
@@ -486,15 +461,15 @@ class BrowserSession:
                     keep = keep_on_open
                     return process if keep else None
                 errors = {
-                    "denied": f"{label} did not approve the browser request.",
-                    "busy": f"The callback port is occupied on {label}. Close the conflicting listener or retry sign-in.",
-                    "no-ssh": self.desktop.no_ssh,
-                    "not-ready": f"The exact {label} callback forward did not start. Check OpenSSH and retry sign-in.",
+                    "denied": "Windows did not approve the browser request.",
+                    "busy": "The callback port is occupied on Windows. Close the conflicting listener or retry sign-in.",
+                    "no-ssh": "Install the Windows OpenSSH Client optional feature to forward browser callbacks.",
+                    "not-ready": "The exact Windows callback forward did not start. Check OpenSSH and retry sign-in.",
                 }
                 raise RequestError(
-                    errors.get(status, f"The {label} browser helper failed.")
+                    errors.get(status, "The Windows browser helper failed.")
                 )
-            raise RequestError(f"The {label} browser helper timed out.")
+            raise RequestError("The Windows browser helper timed out.")
         finally:
             if not keep:
                 release_helper(process)
@@ -542,23 +517,10 @@ class BrowserSession:
                 "This sandbox has an active browser callback. Wait for it to expire and retry."
             )
         if port:
-            # Under WSL, local listeners may be published into Windows; on macOS this
-            # is the listener host. Refuse an existing bind before asking for approval.
-            for host in self.desktop.probe_addresses(localhost):
-                with socket.socket(
-                    socket.AF_INET6 if ":" in host else socket.AF_INET
-                ) as probe:
-                    try:
-                        probe.bind((host, port))
-                    except OSError:
-                        raise RequestError(
-                            f"The callback port is occupied {self.desktop.where}. Retry sign-in."
-                        ) from None
+            self.desktop.check_port(port)  # Before asking for approval.
             address = self.wait_callback(port, request_id)
         payload = {
-            "prompt": approval_prompt(
-                self.sandbox.name, url, port, self.desktop.browser
-            ),
+            "prompt": approval_prompt(self.sandbox.name, url, port),
             "url": url,
             "port": port,
             "localhost": localhost,
@@ -591,9 +553,7 @@ class BrowserSession:
                 except (ValueError, RequestError) as error:
                     result["error"] = str(error)
                 except OSError:
-                    result["error"] = (
-                        f"The {self.desktop.label} browser helper could not be reached."
-                    )
+                    result["error"] = "The Windows browser helper could not be reached."
                 browser_hook.send(self.ssh.stdin, result)
         finally:
             for process, _ in self.forwards.values():

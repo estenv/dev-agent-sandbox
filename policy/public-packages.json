@@ -58,14 +58,6 @@
           "protocol": "rest",
           "enforcement": "enforce",
           "access": "read-only"
-        },
-        {
-          "host": "builds.dotnet.microsoft.com",
-          "port": 443,
-          "path": "/dotnet/Sdk/*/dotnet-sdk-*-linux-arm64.tar.gz",
-          "protocol": "rest",
-          "enforcement": "enforce",
-          "access": "read-only"
         }
       ],
       "binaries": [{ "path": "/usr/bin/curl" }]

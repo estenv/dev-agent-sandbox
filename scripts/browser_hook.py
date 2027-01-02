@@ -190,7 +190,7 @@ if __name__ == "__main__":
         sys.exit(
             "openshell-browser: browser handoff is not running or is reconnecting. "
             "Retry in 30 seconds. If it still fails, on Windows run .\\sandbox.ps1 browser enable. "
-            "On WSL 2 or macOS run sandbox browser enable. "
+            "On WSL 2 run sandbox browser enable. "
             "For sign-in without handoff, use a device code if the tool supports it."
         )
     except OSError:

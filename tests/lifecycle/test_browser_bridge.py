@@ -1,8 +1,6 @@
 """Desktop acceptance checks for changes to browser sign-in.
 
-Use a Windows desktop for both sandbox.ps1 and a non-default WSL 2 distro,
-and an Apple Silicon Mac for macOS. Remote Podman alone cannot test approval
-or browser delivery. On native Linux, check startup without desktop tools.
+Use a Windows desktop for both sandbox.ps1 and a non-default WSL 2 distro. On native Linux, check startup without desktop tools.
 
 With two real sandboxes and a synthetic sign-in page, check that only the
 requesting sandbox receives a unique callback. Try localhost, 127.0.0.1 and
@@ -385,7 +383,7 @@ class ApprovalPromptTests(unittest.TestCase):
             + "&scope=openid%20profile&"
             + urlencode({"code_challenge": "A" * 86, "code_challenge_method": "S256"})
         )
-        prompt = approval_prompt("dev", url, port, "your Windows browser")
+        prompt = approval_prompt("dev", url, port)
         lines = prompt.split("\n")
         self.assertEqual(
             lines[0], f"Open {ORIGIN} in your Windows browser for sandbox 'dev'?"
@@ -416,8 +414,10 @@ class ApprovalPromptTests(unittest.TestCase):
             ),
         ):
             with self.subTest(url=url):
-                prompt = approval_prompt("dev", url, None, "your browser")
-                self.assertTrue(prompt.startswith(f"Open {origin} in your browser"))
+                prompt = approval_prompt("dev", url, None)
+                self.assertTrue(
+                    prompt.startswith(f"Open {origin} in your Windows browser")
+                )
                 self.assertEqual(shown_url(prompt), url)
                 self.assertNotIn("loopback port", prompt)
 
@@ -438,11 +438,11 @@ class ApprovalPromptTests(unittest.TestCase):
             "https://" + "a" * 250 + ".example.test/",
         ):
             with self.subTest(url=url), self.assertRaises(ValueError):
-                approval_prompt("dev", url, None, "your browser")
+                approval_prompt("dev", url, None)
 
     def test_display_escapes_invisible_and_reordering_characters(self):
         hostile = "dev\u202e\u2066\u200b\x00\x1b\n\r\t\u00a0\u0430"
-        prompt = approval_prompt(hostile, ORIGIN + "/", None, "your browser")
+        prompt = approval_prompt(hostile, ORIGIN + "/", None)
         self.assertTrue(all(" " <= c <= "~" for c in prompt.replace("\n", "")))
         self.assertIn(
             "sandbox 'dev\\u202e\\u2066\\u200b\\u0000\\u001b\\u000a\\u000d\\u0009\\u00a0\\u0430'?",
@@ -453,7 +453,7 @@ class ApprovalPromptTests(unittest.TestCase):
     def test_long_url_keeps_origin_and_marks_hidden_tail(self):
         url = AUTHORIZE + "?" + "&".join(f"p{index}={'v' * 190}" for index in range(40))
         self.assertLessEqual(len(url), MAX_URL)
-        prompt = approval_prompt("dev", url, None, "your browser")
+        prompt = approval_prompt("dev", url, None)
         lines = prompt.split("\n")
         self.assertTrue(lines[0].startswith(f"Open {ORIGIN} "))
         self.assertLessEqual(len(lines), browser_bridge.PROMPT_URL_LINES + 3)
@@ -634,7 +634,7 @@ class BrowserSessionTests(unittest.TestCase):
         self.assertEqual(payload["url"], url)
         self.assertEqual(
             payload["prompt"],
-            approval_prompt("dev-sb", url, port, "your Windows browser"),
+            approval_prompt("dev-sb", url, port),
         )
         self.assertTrue(
             payload["prompt"].startswith(
@@ -743,45 +743,15 @@ class BrowserSessionTests(unittest.TestCase):
             self.assertFalse(stop_sandbox_bridge(self.directory, wait_seconds=0.001))
         self.assertTrue(stop_sandbox_bridge(self.directory, wait_seconds=1))
 
-    def test_macos_payload_has_no_windows_fields(self):
-        req_id = uuid.uuid4().hex
-        port = free_port()
-        url = authorization_url(f"http://127.0.0.1:{port}/callback")
-        _, data, responses = self._run_request(
-            req_id,
-            url,
-            "denied",
-            desktop=browser_bridge.MacDesktop(),
-            fields={"ssh_args": ["-F", "c", "a"]},
-        )
-        self.assertIn("macOS did not approve", responses[-1]["error"])
-        self.assertEqual(
-            set(data),
-            {
-                "prompt",
-                "url",
-                "port",
-                "localhost",
-                "lease_seconds",
-                "callback_ipv6",
-                "ssh_args",
-            },
-        )
-        self.assertTrue(
-            data["prompt"].startswith(
-                f"Open {ORIGIN} in your browser for sandbox 'dev-sb'?"
-            )
-        )
-
     def test_occupied_callback_port_is_refused_before_approval(self):
         with socket.socket() as busy:
             busy.bind(("127.0.0.1", 0))
             busy.listen(1)
             port = busy.getsockname()[1]
-            session, _ = self._make_session(desktop=browser_bridge.MacDesktop())
+            session, _ = self._make_session()
             with (
-                patch.object(browser_bridge.MacDesktop, "launch") as launch,
-                self.assertRaisesRegex(RequestError, "on this Mac"),
+                patch.object(browser_bridge.WindowsDesktop, "launch") as launch,
+                self.assertRaisesRegex(RequestError, "in the Podman machine"),
             ):
                 session.handle_request(
                     uuid.uuid4().hex, authorization_url(f"http://127.0.0.1:{port}/")
@@ -815,9 +785,8 @@ class BrowserCommandTests(unittest.TestCase):
 
 
 class DesktopSelectionTests(unittest.TestCase):
-    def select(self, platform="linux", env=None, windows=False, interop=()):
+    def select(self, env=None, windows=False, interop=()):
         with (
-            patch.object(browser_bridge.sys, "platform", platform),
             patch.dict(os.environ, env or {}, clear=True),
             patch.object(state, "windows_launcher", return_value=windows),
             patch.object(browser_bridge.glob, "glob", return_value=list(interop)),
@@ -838,7 +807,6 @@ class DesktopSelectionTests(unittest.TestCase):
             (type(direct), direct.distro, direct.helper),
             (browser_bridge.WindowsDesktop, "My Ubuntu", None),
         )
-        self.assertIsInstance(self.select("darwin"), browser_bridge.MacDesktop)
         self.assertIsNone(self.select())
         self.assertIsNone(
             self.select(env={"WSL_DISTRO_NAME": "Ubuntu"})
@@ -869,15 +837,6 @@ class DesktopSelectionTests(unittest.TestCase):
                     self.assertRaises(ValueError),
                 ):
                     desktop.forward_fields(sandbox, key, config)
-
-    def test_macos_forward_fields_use_pinned_ssh_config(self):
-        with patch.object(state, "ssh_alias", return_value="openshell-dev-abc"):
-            fields = browser_bridge.MacDesktop().forward_fields(
-                None, Path("/k"), Path("/tmp/x/ssh_config")
-            )
-        self.assertEqual(
-            fields, {"ssh_args": ["-F", "/tmp/x/ssh_config", "openshell-dev-abc"]}
-        )
 
 
 class InteropTests(unittest.TestCase):
@@ -1041,10 +1000,6 @@ def callback_address(port, real=callback_address):
 
 
 class FakeDesktop:
-    label = "macOS"
-    browser = "your browser"
-    where = "on this Mac"
-    no_ssh = ""
     helper: str
 
     def __init__(self):
@@ -1053,8 +1008,8 @@ class FakeDesktop:
     def check(self):
         pass
 
-    def probe_addresses(self, localhost):
-        return []
+    def check_port(self, port):
+        pass
 
     def forward_fields(self, *_):
         return {}

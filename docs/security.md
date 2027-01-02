@@ -1,6 +1,6 @@
 # Security
 
-Each sandbox runs in an unprivileged rootless Podman container behind a per-sandbox OpenShell gateway and egress supervisor (inside a dedicated Podman machine on Windows and macOS). Host folders, host credentials, peer sandboxes, and the Podman socket are not mounted; SSH agent and X11 forwarding are off; forwarded ports bind only to host loopback; only the host can change network policy.
+Each sandbox runs in an unprivileged rootless Podman container behind a per-sandbox OpenShell gateway and egress supervisor (inside a dedicated Podman machine on Windows). Host folders, host credentials, peer sandboxes, and the Podman socket are not mounted; SSH agent and X11 forwarding are off; forwarded ports bind only to host loopback; only the host can change network policy.
 
 ## Common attack scenarios
 

@@ -12,13 +12,9 @@ smoke_test() {
         test ! -e /usr/local/bin/herdr-core
         hc --version | grep -Fx "hc $1"
         # `hc update` replaces an older user-owned core with the latest release.
-        case $(uname -m) in
-            x86_64|aarch64) arch=$(uname -m) ;;
-            *) printf 'Unsupported architecture: %s\n' "$(uname -m)" >&2; exit 1 ;;
-        esac
         latest=$(curl -fsS https://releases.herdr.dev/core/latest.json | jq -er .version)
         tmp=$(mktemp -d)
-        curl -fsS -o "$tmp/core.tar.gz" "https://releases.herdr.dev/core/$2/herdr-core-linux-$arch.tar.gz"
+        curl -fsS -o "$tmp/core.tar.gz" "https://releases.herdr.dev/core/$2/herdr-core-linux-x86_64.tar.gz"
         tar -xzf "$tmp/core.tar.gz" -C "$tmp" herdr-core
         install -m 0755 "$tmp/herdr-core" "$HOME/.local/bin/herdr-core"
         rm -rf "$tmp"

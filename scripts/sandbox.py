@@ -8,7 +8,6 @@ import json
 import os
 import re
 import secrets
-import shlex
 import shutil
 import signal
 import subprocess
@@ -50,15 +49,10 @@ COMMANDS = json.loads(
 WORKLOAD_PATH = "/sandbox/.local/bin:/sandbox/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/sandbox/go/bin:/sandbox/.bun/bin:/sandbox/.dotnet/tools"
 
 PODMAN_SOCKET = None  # Set by require_local_podman(); the gateway mounts it.
-PODMAN_REMOTE = False  # Set by require_local_podman(): Podman runs in a machine.
-MACHINE = "openshell-dev-sb"  # The dedicated Podman machine on macOS.
-if sys.platform == "darwin":
-    os.environ["CONTAINER_CONNECTION"] = MACHINE
-    os.environ["CONTAINERS_MACHINE_PROVIDER"] = "libkrun"
 
 
 def read_only(argv):
-    """Select commands that never create or start a Podman machine, including disk cleanup."""
+    """Select commands that never start a sandbox or the WSL distro, including disk cleanup."""
     if any(arg in ("-h", "--help") for arg in argv):
         return True
     # A sandbox name can itself be an operation, e.g. keyring --name status reset.
@@ -79,151 +73,24 @@ def read_only(argv):
     )
 
 
-def machine_memory_mib():
-    """Half of physical memory, never below Podman's 2048 MiB default."""
-    return max(2048, os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2**21)
-
-
-def _inspect_machine(*, required=False):
-    inspected = state.run(
-        "podman",
-        "machine",
-        "inspect",
-        MACHINE,
-        capture=True,
-        check=required,
-        timeout=30,
-    )
-    if inspected.returncode != 0:
-        return None
-    try:
-        machine = json.loads(inspected.stdout)[0]
-    except (ValueError, IndexError, KeyError, TypeError):
-        raise ValueError(
-            f"Could not read podman machine inspect {MACHINE} output; check it, then retry."
-        ) from None
-    if not isinstance(machine, dict):
-        raise ValueError(
-            f"Could not read podman machine inspect {MACHINE} output; check it, then retry."
-        )
-    return machine
-
-
-def require_machine_client():
-    """Refuse a Podman client without the machine flags used below; let Podman itself judge unreadable output."""
-    # Unlike `podman version`, `podman --version` never contacts the machine.
-    output = state.run(
-        "podman", "--version", capture=True, check=False, timeout=30
-    ).stdout
-    old = re.search(r"(?m)^podman\S* version v?([0-5]\.\S+)", output)
-    if old:
-        raise ValueError(
-            f"Creating or starting the {MACHINE} Podman machine requires Podman 6 or later, "
-            f"but Podman {old[1]} is installed. Update Podman, then retry."
-        )
-
-
-def require_machine(*, start):
-    """Create and start the dedicated machine when start is set; otherwise only require it running."""
-    machine = _inspect_machine()
-    if start and (
-        machine is None or machine.get("State") not in ("running", "starting")
-    ):
-        require_machine_client()
-    if machine is None:
-        if not start:
-            raise ValueError(
-                f"The {MACHINE} Podman machine does not exist yet. Run {state.launcher()} create first."
-            )
-        print(
-            f"Creating the {MACHINE} Podman machine; the first run downloads its image.",
-            flush=True,
-        )
-        state.run(
-            "podman",
-            "machine",
-            "init",
-            "--provider",
-            "libkrun",
-            "--rootful=false",
-            "--update-connection=false",
-            "--memory",
-            str(machine_memory_mib()),
-            MACHINE,
-        )
-        machine = _inspect_machine(required=True)
-    if machine.get("Rootful") or machine.get("SSHConfig", {}).get("RemoteUsername") in (
-        None,
-        "",
-        "root",
-    ):
-        raise ValueError(
-            f"The {MACHINE} Podman machine must be rootless with a non-root user."
-        )
-    if machine.get("State") == "starting" and start:
-        for _ in range(45):
-            time.sleep(2)
-            machine = _inspect_machine(required=True)
-            if machine.get("State") != "starting":
-                break
-        if machine.get("State") != "running":
-            raise ValueError(
-                f"The {MACHINE} Podman machine did not finish starting. "
-                f"Check podman machine inspect {MACHINE}, then retry."
-            )
-    if machine.get("State") == "running":
-        return
-    if not start:
-        raise ValueError(
-            f"The {MACHINE} Podman machine is stopped, so its sandboxes are stopped. "
-            f"Run {state.launcher()} start to start them."
-        )
-    machines = json.loads(
-        state.run(
-            "podman", "machine", "list", "--format", "json", capture=True, timeout=30
-        ).stdout
-    )
-    other = next(
-        (
-            entry["Name"]
-            for entry in machines
-            if (entry.get("Running") or entry.get("Starting"))
-            and entry.get("Name") != MACHINE
-        ),
-        None,
-    )
-    if other:
-        raise ValueError(
-            f"Podman on macOS runs one machine at a time; {other} is running. "
-            f"Stop it with podman machine stop {other}, then retry."
-        )
-    state.run(
-        "podman", "machine", "start", "--no-info", "--update-connection=false", MACHINE
-    )
-
-
 def disk_usage(*, cleanup):
     windows = state.windows_launcher()
-    macos = sys.platform == "darwin"
-    if macos:
-        require_machine(start=False)
-    podman = ["podman"]
-    rootless, remote, graph_root = (
+    rootless, graph_root = (
         state.run(
-            *podman,
+            "podman",
             "info",
             "--format",
-            "{{.Host.Security.Rootless}}\t{{.Host.ServiceIsRemote}}\t{{.Store.GraphRoot}}",
+            "{{.Host.Security.Rootless}}\t{{.Store.GraphRoot}}",
             capture=True,
             timeout=15,
         )
         .stdout.strip()
-        .split("\t", 2)
+        .split("\t", 1)
     )
     if rootless != "true":
         raise ValueError("The sandbox requires rootless Podman.")
-    if windows or macos:
-        print(f"Podman machine: {MACHINE}", flush=True)
+    if windows:
+        print(f"WSL distro: {browser_bridge.MANAGED_DISTRO}", flush=True)
     else:
         print("Podman store (includes resources from other projects):", flush=True)
     print(
@@ -232,23 +99,8 @@ def disk_usage(*, cleanup):
     )
 
     def report():
-        state.run(*podman, "system", "df", timeout=120)
-        if remote == "false":
-            total, used, free = shutil.disk_usage(graph_root)
-        elif macos:
-            output = state.run(
-                "podman",
-                "machine",
-                "ssh",
-                MACHINE,
-                f"df -kP -- {shlex.quote(graph_root)}",
-                capture=True,
-                timeout=30,
-            ).stdout
-            blocks = output.splitlines()[-1].split()[1:4]
-            total, used, free = (int(value) * 1024 for value in blocks)
-        else:
-            return
+        state.run("podman", "system", "df", timeout=120)
+        total, used, free = shutil.disk_usage(graph_root)
         print(
             f"Podman filesystem: {used / 2**30:.1f} GiB used, {free / 2**30:.1f} GiB available "
             f"({total / 2**30:.1f} GiB total)",
@@ -257,44 +109,33 @@ def disk_usage(*, cleanup):
 
     report()
     if cleanup:
-        filters = (
-            [] if windows or macos else ["--filter", f"label={gateway_ops.BUILD_LABEL}"]
-        )
+        filters = [] if windows else ["--filter", f"label={gateway_ops.BUILD_LABEL}"]
         with state.reserve_host_services():
-            scope = "this machine" if windows or macos else "sandbox-labeled builds"
+            scope = "this machine" if windows else "sandbox-labeled builds"
             print(f"\nRemoving dangling images from {scope}...", flush=True)
-            state.run(*podman, "image", "prune", "--force", *filters, timeout=300)
+            state.run("podman", "image", "prune", "--force", *filters, timeout=300)
         print("\nAfter cleanup:", flush=True)
         report()
 
 
-def require_local_podman(*, require_socket=True, start_machine=False):
-    global PODMAN_SOCKET, PODMAN_REMOTE
+def require_local_podman(*, require_socket=True):
+    global PODMAN_SOCKET
     if not shutil.which("podman"):
         raise ValueError("Install podman before using the sandbox.")
-    if sys.platform == "darwin":
-        require_machine(start=start_machine)
     info = state.run(
         "podman",
         "info",
         "--format",
-        "{{.Host.Security.Rootless}}\t{{.Host.ServiceIsRemote}}\t{{.Host.RemoteSocket.Path}}",
+        "{{.Host.Security.Rootless}}\t{{.Host.RemoteSocket.Path}}",
         capture=True,
         timeout=10,
     ).stdout.strip()
-    rootless, remote, socket_path = (info.split("\t", 2) + ["", ""])[:3]
+    rootless, _, socket_path = info.partition("\t")
     if rootless.strip().lower() != "true":
         raise ValueError("The sandbox requires rootless Podman.")
     if not require_socket:
         return
     socket_path = socket_path.strip().removeprefix("unix://")
-    PODMAN_REMOTE = remote.strip().lower() == "true"
-    if PODMAN_REMOTE:
-        # A Podman machine: the socket lives in the VM, where the gateway container mounts it.
-        if not socket_path:
-            raise ValueError("The Podman machine did not report its socket path.")
-        PODMAN_SOCKET = socket_path
-        return socket_path
     if not socket_path:
         raise ValueError(
             "Podman did not report a remote socket path. Enable it with: systemctl --user enable --now podman.socket"
@@ -313,7 +154,7 @@ def check_prerequisites():
     for command in ("podman", "ssh"):
         if not shutil.which(command):
             raise ValueError(f"Install {command} before creating a sandbox.")
-    require_local_podman(start_machine=True)
+    require_local_podman()
 
 
 def load_registration(sandbox):
@@ -324,34 +165,6 @@ def load_registration(sandbox):
             f"{sandbox.name}  registration=incomplete (run {state.launcher()} status --details)"
         )
         return None
-
-
-def stop_machine(root):
-    """Stop the dedicated macOS Podman machine once no sandbox in it is running; never another machine."""
-    if sys.platform != "darwin" or state.windows_launcher():
-        raise ValueError("stop --machine is for macOS only.")
-    machine = _inspect_machine()
-    if not machine or machine.get("State") != "running":
-        print(f"The {MACHINE} Podman machine is not running.")
-        return
-    require_local_podman(require_socket=False)
-    running = []
-    for sandbox in state.registered(root):
-        if load_registration(sandbox) and inventory.observed_status(sandbox)[1] not in {
-            "stopped",
-            "missing",
-        }:
-            running.append(sandbox.name)
-    if running:
-        raise ValueError(f"Stop the running sandboxes first: {', '.join(running)}.")
-    for label in ("openshell-dev-sb.project", "openshell.ai/isolation-role=sandbox"):
-        if state.run(
-            "podman", "ps", "-q", "--filter", f"label={label}", capture=True
-        ).stdout.strip():
-            raise ValueError(
-                "Stop all managed containers in the machine first, including those in other state directories."
-            )
-    state.run("podman", "machine", "stop", MACHINE)
 
 
 def refresh_browser_hook(sandbox):
@@ -849,16 +662,7 @@ def explain_missing_landlock(sandbox):
     # Flatten OpenShell's last error report, "Error: × CONTEXT ╰─▶ CAUSE", into "CONTEXT: CAUSE".
     words = [word for word in report.split() if word not in {"Error:", "×", "│"}]
     reason = " ".join(words).replace(" ╰─▶", ":")
-    if PODMAN_REMOTE:
-        machine = os.environ.get("CONTAINER_CONNECTION") or "Podman"
-        where, fix = (
-            f"the {machine} machine",
-            (
-                f"Update Podman and the {machine} machine kernel first. "
-                "Removing and recreating the machine permanently deletes all workspaces in it unless backed up first."
-            ),
-        )
-    elif state.windows_launcher():
+    if state.windows_launcher():
         where, fix = (
             "the WSL 2 kernel",
             "Run wsl --update and then wsl --shutdown from PowerShell, then retry.",
@@ -1318,11 +1122,11 @@ def clear_backup(sandbox):
     sandbox.save()
 
 
-def recover_backups(root, *, start_machine=False, targets=None, allow_restart=True):
+def recover_backups(root, *, targets=None, allow_restart=True):
     for box in state.registered(root) if targets is None else targets:
         if not (box.record or {}).get("backup"):
             continue
-        require_local_podman(start_machine=start_machine)
+        require_local_podman()
         with state.locked_state(box.path):
             state.check_owner(state.read_registry(root), box)
             pending = box.load().record.get("backup")
@@ -1560,7 +1364,7 @@ def resume_host_access(sandbox):
 
 
 def resume_browser(sandbox, *, detach=False):
-    """Request a Windows-owned session or launch directly on WSL 2 and macOS."""
+    """Request a Windows-owned session or launch directly on WSL 2."""
     if browser_bridge.desktop() is None or not browser_bridge.can_serve(sandbox.load()):
         return
     if state.windows_launcher() and not detach:
@@ -1717,12 +1521,6 @@ Run %(prog)s COMMAND --help for details.""",
                 action="store_true",
                 help="Inventory every sandbox's lifecycle state and Podman resources, "
                 "including resources without a registration",
-            )
-        if action == "stop":
-            subcommand.add_argument(
-                "--machine",
-                action="store_true",
-                help=f"macOS: stop the {MACHINE} Podman machine (no sandbox may be running)",
             )
     browser = named(
         commands.add_parser(
@@ -1911,7 +1709,6 @@ def main(argv=None, host_path=Path, *, connect=True, sync_host_ssh=None):
     if args.action == "disk":
         disk_usage(cleanup=args.cleanup)
         return
-    # On macOS, only read-only commands leave a missing or stopped machine alone (as sandbox.ps1 does).
     boot = not read_only(argv)
     target = None
 
@@ -1935,7 +1732,7 @@ def main(argv=None, host_path=Path, *, connect=True, sync_host_ssh=None):
         if registry.get("attempt"):
             with state.reserve_host_services(skip_busy=True) as acquired:
                 if acquired:
-                    require_local_podman(start_machine=boot)
+                    require_local_podman()
                     if target is None:
                         recover_attempt(root)
                     else:
@@ -1953,13 +1750,9 @@ def main(argv=None, host_path=Path, *, connect=True, sync_host_ssh=None):
             discard, keep = (
                 (new, previous) if args.operation == "revert" else (previous, new)
             )
-            recover_backups(
-                root, start_machine=boot, targets=[discard], allow_restart=False
-            )
+            recover_backups(root, targets=[discard], allow_restart=False)
             targets = [keep]
-        recover_backups(
-            root, start_machine=boot, targets=targets, allow_restart=allow_restart
-        )
+        recover_backups(root, targets=targets, allow_restart=allow_restart)
 
     if args.action in {"create", "restore"}:
         if args.action == "restore":
@@ -1989,7 +1782,6 @@ def main(argv=None, host_path=Path, *, connect=True, sync_host_ssh=None):
             root,
             ops,
             target=target,
-            start_machine=boot,
             sync_host_ssh=sync_host_ssh,
         )
         return
@@ -2089,9 +1881,7 @@ def main(argv=None, host_path=Path, *, connect=True, sync_host_ssh=None):
         return
     if args.action == "browser":
         if browser_bridge.desktop() is None:
-            raise ValueError(
-                "Browser handoff needs Windows (sandbox.ps1 or WSL 2) or macOS."
-            )
+            raise ValueError("Browser handoff needs Windows (sandbox.ps1 or WSL 2).")
         sandbox = target or state.select_sandbox(root, args.name)
         browser_bridge.command(sandbox, args.operation)
         if args.operation == "enable":
@@ -2113,11 +1903,6 @@ def main(argv=None, host_path=Path, *, connect=True, sync_host_ssh=None):
             f"Run {state.launcher()} start {sandbox.name} before connecting."
         )
         return
-    if args.action == "stop" and args.machine:
-        if args.name is not None:
-            raise ValueError("stop --machine stops the Podman machine; omit NAME.")
-        stop_machine(root)
-        return
     if args.action == "ssh-config" and args.install:
         if args.name is not None:
             raise ValueError("ssh-config --install covers every sandbox; omit NAME.")
@@ -2136,7 +1921,7 @@ def main(argv=None, host_path=Path, *, connect=True, sync_host_ssh=None):
         return
     if args.action == "policy" and args.operation == "lint":
         return policy_command(sandbox, args)
-    require_local_podman(start_machine=boot, require_socket=boot)
+    require_local_podman(require_socket=boot)
     # Commands that work inside the sandbox start it first, so a reboot needs no separate start.
     needs_running = (
         args.action in {"shell", "upload"}
@@ -2353,14 +2138,14 @@ def ssh_proxy(identity, root=None, expected_name=None):
         with outlive_client():
             os.dup2(null, 0)
             autostart = sandbox.ssh_autostart
-            require_local_podman(start_machine=autostart)
+            require_local_podman()
             # Recovery can restart the sandbox, so without autostart it waits for the next command.
             if autostart:
                 if checked_registry().get("attempt"):
                     with state.reserve_host_services(skip_busy=True) as acquired:
                         if acquired:
                             recover_attempt(root, target_id=identity, required=False)
-                recover_backups(root, start_machine=True, targets=[sandbox])
+                recover_backups(root, targets=[sandbox])
             with state.locked_state(sandbox.path):
                 state.check_owner(checked_registry(), sandbox)
                 if not sandbox.load().ssh_autostart and inventory.observed_status(

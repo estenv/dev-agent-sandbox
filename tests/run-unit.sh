@@ -3,9 +3,6 @@ set -euo pipefail
 
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd -- "$repo"
-# macOS puts TMPDIR behind the /var symlink; the launcher reports resolved paths.
-TMPDIR=$(cd -- "${TMPDIR:-/tmp}" && pwd -P)
-export TMPDIR
 
 printf '==> Running tests/creation_options\n'
 python3 -B -m unittest discover -v -s tests/creation_options

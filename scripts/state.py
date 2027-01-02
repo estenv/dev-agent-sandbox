@@ -105,24 +105,6 @@ def locked_state(state, *, create=True):
 def reserve_host_services(*, skip_busy=False):
     # Hold the reservation until Podman records the port on the gateway service.
     busy = "Another creation is preparing local services. Try again when it finishes."
-    if not sys.platform.startswith("linux"):
-        # No abstract sockets: lock a file in the per-user temporary directory.
-        import fcntl
-
-        with open(
-            Path(tempfile.gettempdir())
-            / "openshell-dev-sb-local-service-allocation.lock",
-            "a",
-        ) as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as error:
-                if skip_busy:
-                    yield False
-                    return
-                raise ValueError(busy) from error
-            yield True
-        return
     # The abstract socket is host-wide across users.
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as lock:
         try:
@@ -602,7 +584,7 @@ def ssh_entry(sandbox, metadata, *, start=False):
         )
 
     # OpenSSH applies ConnectTimeout to the banner exchange through a ProxyCommand, so with
-    # start it must cover a cold start, including booting a Podman machine on macOS.
+    # start it must cover a cold start.
     timeout = 300 if start else 10
     proxy_args = (
         [

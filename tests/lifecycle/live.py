@@ -1,9 +1,4 @@
-"""Run the live suites in sequence with the launcher's Podman environment.
-
-sandbox.check_prerequisites() selects (and on macOS starts) the Podman machine and sets
-CONTAINER_CONNECTION/CONTAINERS_MACHINE_PROVIDER in this process; the suites inherit it, so
-the light build and the full suites' direct podman calls use the same connection.
-"""
+"""Run the live suites in sequence after checking the tools that they need."""
 
 import shutil
 import subprocess

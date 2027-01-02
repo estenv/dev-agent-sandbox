@@ -16,15 +16,8 @@ cat <<'EOF' > "$tmp"
 set -euo pipefail
 
 pinned_version=1.4.301
-case $(uname -m) in
-    x86_64)
-        asset=orca-server-linux-x64.tar.gz
-        pinned_sha256=7a74dfade1bfa6d4a6fd2bd7b3d7a257ffd2e18aab3bf082824c8c295e9c3031 ;;
-    aarch64)
-        asset=orca-server-linux-arm64.tar.gz
-        pinned_sha256=821902ceb41263f6728e38a9cd3e6bb4918a6174d4c0208594a0e12816e6d490 ;;
-    *) printf 'Unsupported architecture: %s\n' "$(uname -m)" >&2; exit 1 ;;
-esac
+pinned_sha256=7a74dfade1bfa6d4a6fd2bd7b3d7a257ffd2e18aab3bf082824c8c295e9c3031
+asset=orca-server-linux-x64.tar.gz
 releases=https://github.com/stablyai/orca/releases
 sums=orca-server-sha256sums.txt
 root=$HOME/.local/lib/orca-server

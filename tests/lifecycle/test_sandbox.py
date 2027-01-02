@@ -17,7 +17,6 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1005,7 +1004,7 @@ class CommandStartTests(unittest.TestCase):
         self.require_local_podman.reset_mock()
         with self.assertRaisesRegex(ValueError, "autostart is disabled.*start dev"):
             self.ssh_proxy(self.root)
-        self.require_local_podman.assert_called_once_with(start_machine=False)
+        self.require_local_podman.assert_called_once_with()
         self.start.assert_not_called()
 
         self.workload = "running"
@@ -1121,7 +1120,6 @@ class CommandStartTests(unittest.TestCase):
             ("remove", False),
             ("upgrade revert --dry-run", True),
             ("upgrade revert", False),
-            ("stop --machine", True),
             ("stop", False),
             ("shell", False),
             ("create --help", True),
@@ -1229,19 +1227,9 @@ class BrowserHandoffTests(unittest.TestCase):
         with (
             mock.patch.object(state, "state_root", return_value=self.root),
             mock.patch.object(browser_bridge, "desktop", return_value=None),
-            self.assertRaisesRegex(ValueError, "Windows .* or macOS"),
+            self.assertRaisesRegex(ValueError, "needs Windows"),
         ):
             sb.main(["browser", "status"])
-
-    def test_stop_machine_refuses_name_and_non_darwin(self):
-        with mock.patch.object(state, "state_root", return_value=self.root):
-            with self.assertRaisesRegex(ValueError, "omit NAME"):
-                sb.main(["stop", "dev", "--machine"])
-            with (
-                mock.patch.object(sb.sys, "platform", "linux"),
-                self.assertRaisesRegex(ValueError, "for macOS"),
-            ):
-                sb.main(["stop", "--machine"])
 
 
 class ArchiveCommandTests(unittest.TestCase):
@@ -1605,19 +1593,18 @@ class PodmanAndForwardsTests(unittest.TestCase):
             for cleanup in (False, True):
                 with (
                     self.subTest(dedicated=dedicated, cleanup=cleanup),
-                    mock.patch.object(sys, "platform", "linux"),
                     mock.patch.object(
                         state, "windows_launcher", return_value=dedicated
                     ),
                     mock.patch.object(state, "reserve_host_services"),
                     mock.patch.object(
-                        state, "run", return_value=completed("true\tfalse\t/")
+                        state, "run", return_value=completed("true\t/")
                     ) as run,
                     redirect_stdout(io.StringIO()) as output,
                 ):
                     sb.main(["disk"] + (["--cleanup"] if cleanup else []))
                     self.assertIn(
-                        "Podman machine" if dedicated else "Podman store",
+                        "WSL distro" if dedicated else "Podman store",
                         output.getvalue(),
                     )
                     prune = [
@@ -2031,67 +2018,6 @@ class ServeCommandTests(unittest.TestCase):
             sleeper.wait()
 
 
-def machine_info(machine_state, **fields):
-    return {
-        "Name": sb.MACHINE,
-        "State": machine_state,
-        "Rootful": False,
-        "SSHConfig": {"RemoteUsername": "core"},
-        **fields,
-    }
-
-
-class FakePodmanMachine:
-    """Stateful stand-in for `podman machine` and `podman info`."""
-
-    def __init__(
-        self,
-        initial: dict[str, Any] | None = None,
-        *,
-        others=(),
-        version="podman version 6.0.0",
-    ):
-        self.machine: dict[str, Any] | None = initial
-        self.version = version
-        self.others: list[dict[str, Any]] = list(others)
-        self.external: str | None = None
-
-    def run(self, *args, **kwargs):
-        if args == ("podman", "--version"):
-            return completed(stdout=self.version + "\n")
-        if args[:2] == ("podman", "ps"):
-            return completed(
-                stdout="external" if args[-1] == getattr(self, "external", None) else ""
-            )
-        if args[:2] == ("podman", "info"):
-            return completed(
-                stdout="true\ttrue\tunix:///run/user/501/podman/podman.sock\n"
-            )
-        if args[:3] == ("podman", "machine", "inspect"):
-            if self.machine is None:
-                return completed(returncode=125)
-            return completed(stdout=json.dumps([self.machine]))
-        if args[:3] == ("podman", "machine", "list"):
-            entries = list(self.others)
-            if self.machine is not None:
-                entries.append(
-                    {"Name": sb.MACHINE, "Running": self.machine["State"] == "running"}
-                )
-            return completed(stdout=json.dumps(entries))
-        if args[:3] == ("podman", "machine", "init"):
-            self.machine = machine_info("stopped")
-            return completed()
-        if args[:3] == ("podman", "machine", "start"):
-            assert self.machine is not None
-            self.machine["State"] = "running"
-            return completed()
-        if args[:3] == ("podman", "machine", "stop"):
-            assert self.machine is not None
-            self.machine["State"] = "stopped"
-            return completed()
-        raise AssertionError(f"Unexpected command: {args}")
-
-
 # The workload log OpenShell writes when the kernel lacks Landlock (captured live with 0.1.10; unchanged in 0.1.12).
 LANDLOCK_MISSING_LOG = """Error:   \u00d7 Landlock ABI probe
   \u2570\u2500\u25b6 Landlock ABI v3 or newer (Linux 6.2+) is required, but Landlock is not
@@ -2142,9 +2068,8 @@ class LandlockStartupFailureTests(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(mock.patch.dict(os.environ))
         os.environ.pop("DEV_SB_WINDOWS", None)
-        os.environ.pop("CONTAINER_CONNECTION", None)
 
-    def provision(self, workload_log, *, remote=False):
+    def provision(self, workload_log):
         box = state.Sandbox(self.root, sandbox_id("dev"), "dev")
         box.path.mkdir(parents=True)
         (box.path / "openshell").touch(mode=0o700)
@@ -2186,7 +2111,6 @@ class LandlockStartupFailureTests(unittest.TestCase):
                 side_effect=lambda _, *a, **k: openshell(*a, **k),
             ),
             mock.patch.object(sb.gateway_ops.Gateway, "create"),
-            mock.patch.object(sb, "PODMAN_REMOTE", remote),
         ):
             sb.provision(box, plan, None, [], browser=False)
 
@@ -2209,14 +2133,6 @@ class LandlockStartupFailureTests(unittest.TestCase):
         ):
             self.provision(LANDLOCK_MISSING_LOG)
 
-    def test_macos_points_at_the_podman_machine(self):
-        os.environ["CONTAINER_CONNECTION"] = sb.MACHINE
-        with self.assertRaisesRegex(
-            ValueError,
-            rf"unavailable in the {sb.MACHINE} machine.*machine kernel first.*permanently deletes all workspaces",
-        ):
-            self.provision(LANDLOCK_MISSING_LOG, remote=True)
-
     def test_other_startup_failures_keep_openshell_error(self):
         with self.assertRaises(subprocess.CalledProcessError):
             self.provision("Error:   \u00d7 image entrypoint not found\n")
@@ -2235,7 +2151,6 @@ class ForwardAndLauncherTests(unittest.TestCase):
         ):
             with (
                 self.subTest(argv=argv),
-                mock.patch.object(forwarding.Path, "exists", return_value=True),
                 mock.patch.object(
                     forwarding.Path,
                     "read_bytes",
@@ -2243,197 +2158,6 @@ class ForwardAndLauncherTests(unittest.TestCase):
                 ),
             ):
                 self.assertEqual(forwarding.forward_is_active(box, entry), expected)
-            ps = completed(stdout=" ".join(argv) + "\n")
-            with (
-                self.subTest(argv=argv, ps=True),
-                mock.patch.object(forwarding.Path, "exists", return_value=False),
-                mock.patch.object(forwarding.subprocess, "run", return_value=ps),
-            ):
-                self.assertEqual(forwarding.forward_is_active(box, entry), expected)
-
-    def test_remote_podman_uses_machine_socket_without_host_checks(self):
-        info = completed(stdout="true\ttrue\tunix:///run/user/501/podman/podman.sock\n")
-        with (
-            mock.patch.object(sb.sys, "platform", "linux"),
-            mock.patch.object(sb.shutil, "which", return_value="/usr/bin/podman"),
-            mock.patch.object(state, "run", return_value=info),
-            mock.patch.object(sb, "PODMAN_SOCKET", None),
-        ):
-            self.assertEqual(
-                sb.require_local_podman(), "/run/user/501/podman/podman.sock"
-            )
-            self.assertEqual(sb.PODMAN_SOCKET, "/run/user/501/podman/podman.sock")
-
-    def test_macos_machine_lifecycle_and_start_gating(self):
-        # start_machine=False never initializes a missing machine or starts a stopped one.
-        missing = FakePodmanMachine(None)
-        with (
-            mock.patch.object(sb.sys, "platform", "darwin"),
-            mock.patch.object(sb.shutil, "which", return_value="/usr/bin/podman"),
-            mock.patch.object(state, "run", side_effect=missing.run),
-        ):
-            with self.assertRaisesRegex(ValueError, "does not exist yet"):
-                sb.require_local_podman(start_machine=False)
-            self.assertIsNone(missing.machine)
-
-            # start_machine=True initializes and starts it.
-            with redirect_stdout(io.StringIO()):
-                sb.require_local_podman(start_machine=True)
-            assert missing.machine is not None
-            self.assertEqual(missing.machine["State"], "running")
-
-        stopped = FakePodmanMachine(machine_info("stopped"))
-        with (
-            mock.patch.object(sb.sys, "platform", "darwin"),
-            mock.patch.object(sb.shutil, "which", return_value="/usr/bin/podman"),
-            mock.patch.object(state, "run", side_effect=stopped.run),
-        ):
-            assert stopped.machine is not None
-            with self.assertRaisesRegex(ValueError, "is stopped"):
-                sb.require_local_podman(start_machine=False)
-            self.assertEqual(stopped.machine["State"], "stopped")
-            sb.require_local_podman(start_machine=True)
-            self.assertEqual(stopped.machine["State"], "running")
-
-        # Another running machine blocks starting the dedicated one.
-        competing = FakePodmanMachine(
-            machine_info("stopped"), others=[{"Name": "other", "Running": True}]
-        )
-        assert competing.machine is not None
-        with (
-            mock.patch.object(state, "run", side_effect=competing.run),
-            self.assertRaisesRegex(ValueError, "podman machine stop other"),
-        ):
-            sb.require_machine(start=True)
-        self.assertEqual(competing.machine["State"], "stopped")
-
-    def test_macos_machine_needs_podman_6_only_to_create_or_start(self):
-        def require(machine_state, version, *, start=True):
-            vm = FakePodmanMachine(
-                machine_info(machine_state) if machine_state else None, version=version
-            )
-            with (
-                mock.patch.object(state, "run", side_effect=vm.run),
-                redirect_stdout(io.StringIO()),
-            ):
-                try:
-                    sb.require_machine(start=start)
-                except ValueError as error:
-                    return vm.machine and vm.machine["State"], str(error)
-            assert vm.machine is not None
-            return vm.machine["State"], None
-
-        for initial in (None, "stopped"):
-            for found in ("5.8.2", "5.9.0-rc1", "4.9.3"):
-                with self.subTest(initial=initial, found=found):
-                    final, error = require(initial, f"podman version {found}")
-                    self.assertEqual(final, initial)
-                    self.assertIn(
-                        f"requires Podman 6 or later, but Podman {found} is installed",
-                        error,
-                    )
-            # Unreadable output does not block a client that may work.
-            for version in (
-                "podman version 6.0.0-rc1",
-                "podman version 10.1",
-                "podman version 6.1.0\nAPI version 5.8.0",
-                "custom build",
-                "",
-            ):
-                with self.subTest(initial=initial, version=version):
-                    self.assertEqual(require(initial, version), ("running", None))
-        self.assertEqual(require("running", "podman version 5.8.2"), ("running", None))
-        self.assertIn(
-            "is stopped", require("stopped", "podman version 5.8.2", start=False)[1]
-        )
-
-    def test_upgrade_operations_boot_only_for_writes(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        upgrade_pair(root)
-        for operation in ("revert", "finalize", "policy"):
-            for dry in (True, False):
-                vm = FakePodmanMachine(machine_info("stopped"))
-                assert vm.machine is not None
-                argv = ["upgrade", operation] + (["--dry-run"] if dry else [])
-                with (
-                    self.subTest(argv=argv),
-                    mock.patch.dict(os.environ),
-                    mock.patch.object(sb.sys, "platform", "darwin"),
-                    mock.patch.object(
-                        sb.shutil, "which", return_value="/usr/bin/podman"
-                    ),
-                    mock.patch.object(state, "state_root", return_value=root),
-                    mock.patch.object(state, "run", side_effect=vm.run),
-                    mock.patch.object(sb.upgrade_ops, "finish_upgrade"),
-                    mock.patch.object(sb.upgrade_ops, "upgrade_policy"),
-                    mock.patch.object(sb, "resume", return_value=False),
-                ):
-                    if dry:
-                        with self.assertRaisesRegex(ValueError, "stopped"):
-                            sb.main(argv)
-                    else:
-                        sb.main(argv)
-                    self.assertEqual(
-                        vm.machine["State"], "stopped" if dry else "running"
-                    )
-
-    def test_stop_machine_refuses_running_sandboxes_and_stops_when_idle(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        registered_sandbox(root, "alpha")
-        vm = FakePodmanMachine(machine_info("running"))
-        assert vm.machine is not None
-        with (
-            mock.patch.object(sb.sys, "platform", "darwin"),
-            mock.patch.object(sb.shutil, "which", return_value="/usr/bin/podman"),
-            mock.patch.object(state, "run", side_effect=vm.run),
-        ):
-            with (
-                mock.patch.object(
-                    inventory, "observed_status", return_value=("running", "running")
-                ),
-                self.assertRaisesRegex(
-                    ValueError, "Stop the running sandboxes first: alpha"
-                ),
-            ):
-                sb.stop_machine(root)
-            self.assertEqual(vm.machine["State"], "running")
-
-            with mock.patch.object(
-                inventory, "observed_status", return_value=("stopped", "stopped")
-            ):
-                for label in (
-                    "openshell-dev-sb.project",
-                    "openshell.ai/isolation-role=sandbox",
-                ):
-                    vm.external = "label=" + label
-                    with self.assertRaisesRegex(ValueError, "managed containers"):
-                        sb.stop_machine(root)
-                    self.assertEqual(vm.machine["State"], "running")
-                vm.external = None
-                sb.stop_machine(root)
-            self.assertEqual(vm.machine["State"], "stopped")
-
-            # Calling stop_machine when already stopped is a no-op.
-            with redirect_stdout(io.StringIO()) as out:
-                sb.stop_machine(root)
-            self.assertIn("not running", out.getvalue())
-
-    def test_host_service_reservation_uses_file_lock_off_linux(self):
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            mock.patch.object(state.sys, "platform", "darwin"),
-            mock.patch.object(state.tempfile, "gettempdir", return_value=directory),
-        ):
-            with state.reserve_host_services():
-                with state.reserve_host_services(skip_busy=True) as acquired:
-                    self.assertFalse(acquired)
-                with (
-                    self.assertRaisesRegex(ValueError, "Another creation"),
-                    state.reserve_host_services(),
-                ):
-                    pass
-            with state.reserve_host_services():
-                pass
 
     def test_running_sandbox_as_main_does_not_double_load_sandbox_module(self):
         script = str(Path(__file__).resolve().parents[2] / "scripts/sandbox.py")

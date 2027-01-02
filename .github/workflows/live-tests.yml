@@ -10,7 +10,7 @@ on:
       target:
         description: Host to test
         type: choice
-        options: [linux, windows, macos, windows-full, all]
+        options: [linux, windows, windows-full]
         default: linux
       suites:
         description: Suites for linux and windows-full, such as "core" or "modules opencode pi"
@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Native Linux suites on ubuntu-latest (no WSL 2 overhead). Not part of the manual `all` (`macos` + `windows`).
+  # Native Linux suites on ubuntu-latest (no WSL 2 overhead).
   linux:
     if: github.repository == 'estenv/dev-agent-sandbox' && (github.event_name == 'push' || inputs.target == 'linux')
     runs-on: ubuntu-latest
@@ -59,61 +59,8 @@ jobs:
           if (( ${#suites[@]} == 0 )); then suites=(full); fi
           bash tests/lifecycle/live.sh "${suites[@]}"
 
-  macos:
-    if: github.repository == 'estenv/dev-agent-sandbox' && (github.event_name == 'push' || contains(fromJSON('["macos", "all"]'), inputs.target))
-    runs-on: macos-latest
-    timeout-minutes: 15  # About 11 minutes when the VM cache is cold.
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: 1
-      HOMEBREW_NO_INSTALL_CLEANUP: 1
-      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install QEMU and Podman
-        run: brew install qemu podman
-
-      - name: Run unit tests under the system Bash
-        run: /bin/bash tests/run-unit.sh
-
-      - name: Check the launcher and real Podman machine creation
-        run: python3 -B tests/macos/host.py
-
-      - name: Compute the VM cache key
-        id: key
-        run: echo "vm=$(python3 tests/macos/machine.py key)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the prepared VM
-        id: cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/.cache/openshell-macos-vm
-          key: ${{ steps.key.outputs.vm }}
-
-      - name: Prepare the VM
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: python3 tests/macos/machine.py prepare
-
-      - name: Save the prepared VM
-        if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.cache/openshell-macos-vm
-          key: ${{ steps.key.outputs.vm }}
-
-      - name: Use a real sandbox in the emulated machine
-        run: PATH="$PWD/tests/macos/bin:$PATH" bash tests/macos/run.sh
-
-      - name: Show VM diagnostics
-        if: failure()
-        run: |
-          tail -n 40 ~/.cache/openshell-macos-vm-run/*.log || exit 0  # The VM never started.
-          PATH="$PWD/tests/macos/bin:$PATH"
-          podman machine ssh openshell-dev-sb \
-            'date; free -m; podman ps -a; sudo journalctl -b -p warning --no-pager | tail -60' || true
-
   windows:
-    if: github.repository == 'estenv/dev-agent-sandbox' && (github.event_name == 'push' || contains(fromJSON('["windows", "all"]'), inputs.target))
+    if: github.repository == 'estenv/dev-agent-sandbox' && (github.event_name == 'push' || inputs.target == 'windows')
     runs-on: windows-latest
     timeout-minutes: 30  # 10 to 15 minutes without the upgrade steps.
     defaults:
@@ -145,7 +92,7 @@ jobs:
           .\sandbox.ps1 status --details
           .\sandbox.ps1 logs win-check --gateway
 
-  # The real suites with real module installs. Not part of the manual `all`, which stays quick enough for routine use.
+  # The real suites with real module installs.
   # One job: a second one would repeat the machine setup and image build, and a failure does not stop later suites.
   windows-full:
     if: github.repository == 'estenv/dev-agent-sandbox' && (github.event_name == 'push' || inputs.target == 'windows-full')

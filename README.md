@@ -28,7 +28,7 @@ On all platforms, accept the suggested name (`dev`) or choose your own, select o
 
 ### Linux and existing WSL 2 distros
 
-**Prerequisites:** Linux x86-64 or arm64, Bash, Python 3.11+, OpenSSH (`ssh`), and rootless Podman with an active user socket (`systemctl --user enable --now podman.socket`). Sandboxes require Landlock (Linux 6.2 or later with `landlock` in the kernel's `lsm=` list); without it, `create` fails and shows OpenShell's reason.
+**Prerequisites:** x64 Linux, Bash, Python 3.11+, OpenSSH (`ssh`), and rootless Podman with an active user socket (`systemctl --user enable --now podman.socket`). Sandboxes require Landlock (Linux 6.2 or later with `landlock` in the kernel's `lsm=` list); without it, `create` fails and shows OpenShell's reason.
 
 ```sh
 ./sandbox create
@@ -37,13 +37,13 @@ On all platforms, accept the suggested name (`dev`) or choose your own, select o
 
 ### Host differences
 
-Windows and existing WSL 2 distros hand off browser sign-in to Windows; [native Linux](docs/images/setup-linux.svg) skips desktop handoff; [Apple Silicon macOS](docs/macos.md) (experimental) runs a dedicated Linux Podman machine with native macOS browser handoff.
+Windows and existing WSL 2 distros hand off browser sign-in to Windows; [native Linux](docs/images/setup-linux.svg) skips desktop handoff.
 
 ## Daily workflow
 
 Clone repositories under `/sandbox` from the sandbox shell. Your files survive stops and restarts, and opening a shell starts the sandbox automatically—even after a reboot.
 
-Run these commands on the host. Use `.\sandbox.ps1` for `sandbox` in PowerShell or `./sandbox` on Linux, WSL 2 and macOS.
+Run these commands on the host. Use `.\sandbox.ps1` for `sandbox` in PowerShell or `./sandbox` on Linux and WSL 2.
 
 | Task | Command |
 | --- | --- |

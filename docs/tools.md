@@ -38,7 +38,7 @@ Overlay modules (`company/options/`, `local/options/`, `--option-dir`) appear in
 
 ### Browser sign-in
 
-Enabled by default on Windows, direct WSL 2, and macOS; skipped on native Linux. Windows and direct WSL 2 require the Windows **OpenSSH Client** optional feature (direct WSL 2 also needs default WSL interop). Reconnects automatically across restarts and dropped connections.
+Enabled by default on Windows and direct WSL 2; skipped on native Linux. Both require the Windows **OpenSSH Client** optional feature (direct WSL 2 also needs default WSL interop). Reconnects automatically across restarts and dropped connections.
 
 Manage with `sandbox browser status`, `disable`, and `enable`. When a sandbox tool requests a browser, the host prompt defaults to **No** and shows the origin, sandbox, URL, and any callback port—approve only requests you initiated. Temporary callback forwards expire after three minutes or on `stop`/`remove`.
 

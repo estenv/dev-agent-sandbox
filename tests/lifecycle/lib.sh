@@ -5,18 +5,8 @@ set -euo pipefail
 umask 077
 
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-# A remote Podman VM shares only $HOME at the same path, and the gateway mounts its state.
-state_base=${TMPDIR:-/tmp}
-podman_remote=$(podman info --format '{{.Host.ServiceIsRemote}}')
-if [[ $podman_remote == true ]]; then
-    home=$(cd -- "$HOME" && pwd -P)
-    case "$(cd -- "$state_base" 2>/dev/null && pwd -P)/" in
-        "$home"/*) ;;
-        *) state_base=$home/.cache/openshell-dev-sb-tests; mkdir -p -- "$state_base" ;;
-    esac
-fi
 export DEV_SB_STATE
-DEV_SB_STATE=$(mktemp -d "$state_base/openshell-${1:?state label}.XXXXXXXX")
+DEV_SB_STATE=$(mktemp -d "${TMPDIR:-/tmp}/openshell-${1:?state label}.XXXXXXXX")
 
 sandbox() { python3 "$repo/scripts/sandbox.py" "$@"; }
 # Registered names, one per line, from the first column of status.
@@ -52,7 +42,7 @@ for box in state.registered(root):
 
 # An interrupted first create may have no registered name to remove.
 if state.read_registry(root).get("attempt"):
-    sandbox.require_local_podman(start_machine=True)
+    sandbox.require_local_podman()
     with state.reserve_host_services():
         sandbox.recover_attempt(root)
 
@@ -210,7 +200,7 @@ check_forward() {
         printf 'Expected sandbox status to report a managed forward for port %s\n' "$port" >&2
         return 1
     fi
-    if [[ $podman_remote != true && -r /proc/net/tcp ]]; then
+    if [[ -r /proc/net/tcp ]]; then
         local_port=${forward#http://127.0.0.1:}
         python3 -B - "${local_port%%->*}" <<'PY' || return 1
 import sys

@@ -3,11 +3,7 @@
 # Safe to retry: keeps a working install (Go's own toolchain switching handles upgrades).
 set -eu
 GO_VERSION=1.27.5
-case $(uname -m) in
-    x86_64) GO_ARCH=amd64 GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;
-    aarch64) GO_ARCH=arm64 GO_SHA256=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;
-    *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
-esac
+GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 goroot="$HOME/.local/share/go"
 bin="$HOME/.local/bin"
 
@@ -22,7 +18,7 @@ else
     trap 'rm -rf -- "$stage"' EXIT
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \
         --retry 2 --connect-timeout 15 -o "$stage/go.tar.gz" \
-        "https://dl.google.com/go/go$GO_VERSION.linux-$GO_ARCH.tar.gz"
+        "https://dl.google.com/go/go$GO_VERSION.linux-amd64.tar.gz"
     printf '%s  %s\n' "$GO_SHA256" "$stage/go.tar.gz" | sha256sum -c --quiet -
     tar -xzf "$stage/go.tar.gz" -C "$stage"
     mv "$stage/go" "$goroot"

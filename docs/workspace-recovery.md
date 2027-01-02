@@ -20,7 +20,7 @@ If Podman pruning deleted a stopped sandbox's containers (`gateway=missing`) but
 sandbox backup [ARCHIVE]
 ```
 
-On Windows and macOS, workspaces live in the dedicated `openshell-dev-sb` Podman machine—back up before removing or resetting it. Archives default to `NAME-YYYYMMDD-HHMM.tar.gz` in the current directory (existing files and symlinks are protected). Running sandboxes stop briefly for a consistent copy and restart automatically; stopped or retained workspaces stay offline.
+On Windows, workspaces live in the dedicated `openshell-dev-sb` Podman machine—back up before removing or resetting it. Archives default to `NAME-YYYYMMDD-HHMM.tar.gz` in the current directory (existing files and symlinks are protected). Running sandboxes stop briefly for a consistent copy and restart automatically; stopped or retained workspaces stay offline.
 
 ## Restore
 

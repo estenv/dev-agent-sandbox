@@ -88,9 +88,6 @@ $oldRequest = $env:OPEN_SHELL_DEV_SB_WINDOWS_REQUEST
 $response = $null
 $readOnly = Test-ReadOnly $args
 try {
-    if (!$commandHelp -and $args[0] -ceq 'stop' -and $args -ccontains '--machine') {
-        throw 'stop --machine is available only on macOS. Use .\sandbox.ps1 stop [NAME] to stop a sandbox on Windows.'
-    }
     $podman = Get-Command podman.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     $wsl = Get-Command wsl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (!$podman -or !$wsl) {

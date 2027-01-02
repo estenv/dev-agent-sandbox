@@ -392,9 +392,7 @@ class Connection:
         self.log("close", reason=reason, exit=self.process.returncode)
 
     def signal(self, number):
-        with suppress(
-            ProcessLookupError, PermissionError
-        ):  # macOS refuses when only zombies are left.
+        with suppress(ProcessLookupError):
             os.killpg(self.process.pid, number)
 
 

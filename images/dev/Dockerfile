@@ -1,31 +1,16 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
-ARG TARGETARCH
-
 # uv's own installer and archive, installed user-owned at creation (install-uv).
-FROM scratch AS uv-release-amd64
+FROM scratch AS uv-release
 LABEL openshell-dev-sb.build=true
 ADD --chmod=0444 --checksum=sha256:6a1d7a83617dc91eaf8a991bc49a9995582d729805fb49eccc4706e9066c0f4d https://github.com/astral-sh/uv/releases/download/0.13.13/uv-installer.sh /uv-installer.sh
 ADD --chmod=0444 --checksum=sha256:f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9 https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz /uv-x86_64-unknown-linux-gnu.tar.gz
 
-FROM scratch AS uv-release-arm64
-LABEL openshell-dev-sb.build=true
-ADD --chmod=0444 --checksum=sha256:6a1d7a83617dc91eaf8a991bc49a9995582d729805fb49eccc4706e9066c0f4d https://github.com/astral-sh/uv/releases/download/0.13.13/uv-installer.sh /uv-installer.sh
-ADD --chmod=0444 --checksum=sha256:0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz /uv-aarch64-unknown-linux-gnu.tar.gz
-
-FROM uv-release-${TARGETARCH} AS uv-release
-
-FROM scratch AS lazygit-release-amd64
+FROM scratch AS lazygit-release
 LABEL openshell-dev-sb.build=true
 ADD --chmod=0444 --checksum=sha256:0347b058ceccd067f412e6db1a40217a4161fca53663183ffe34d0ac429a3f87 https://github.com/jesseduffield/lazygit/releases/download/v0.67.0/lazygit_0.67.0_linux_x86_64.tar.gz /lazygit.tar.gz
 
-FROM scratch AS lazygit-release-arm64
-LABEL openshell-dev-sb.build=true
-ADD --chmod=0444 --checksum=sha256:9d526b51c288110f5bf5d799075ba877705d350ca19537d2b8d8a7c8e5c2b1db https://github.com/jesseduffield/lazygit/releases/download/v0.67.0/lazygit_0.67.0_linux_arm64.tar.gz /lazygit.tar.gz
-
-FROM lazygit-release-${TARGETARCH} AS lazygit-release
-
-# Ubuntu 24.04 OCI index for linux/amd64 and linux/arm64.
+# Ubuntu 24.04.
 FROM docker.io/library/ubuntu:noble-20261110.1@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 LABEL openshell-dev-sb.build=true
 
@@ -48,11 +33,10 @@ RUN --mount=type=bind,source=images/dev/keyring-headless.control,target=/tmp/key
     && ln -sf /usr/bin/batcat /usr/local/bin/bat \
     && rm -rf /var/lib/apt/lists/* /tmp/keyring-headless /tmp/keyring-headless.deb
 
-ARG TARGETARCH
 RUN --mount=type=bind,source=images/dev/install-toolchains.sh,target=/tmp/install-toolchains.sh \
     --mount=type=bind,from=uv-release,source=/,target=/tmp/uv-release \
     --mount=type=bind,from=lazygit-release,source=/lazygit.tar.gz,target=/tmp/lazygit.tar.gz \
-    /bin/sh /tmp/install-toolchains.sh "$TARGETARCH" \
+    /bin/sh /tmp/install-toolchains.sh \
     && tar -xzf /tmp/lazygit.tar.gz -C /usr/local/bin lazygit \
     && chown 0:0 /usr/local/bin/lazygit \
     && chmod 0555 /usr/local/bin/lazygit

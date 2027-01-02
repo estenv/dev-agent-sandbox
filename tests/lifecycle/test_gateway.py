@@ -298,7 +298,7 @@ class OpenShellCliTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(openshell_cli, "urlopen") as fetch,
-            patch.object(openshell_cli, "release", return_value=("triple", "unused")),
+            patch.object(openshell_cli, "check_platform"),
         ):
             fetch.return_value.__enter__.return_value.read.side_effect = IncompleteRead(
                 b"partial"
@@ -321,11 +321,8 @@ class OpenShellCliTests(unittest.TestCase):
             registry = Path(directory)
             destination = registry / "openshell"
             with (
-                patch.object(
-                    openshell_cli,
-                    "release",
-                    return_value=("triple", hashlib.sha256(data).hexdigest()),
-                ),
+                patch.object(openshell_cli, "check_platform"),
+                patch.object(openshell_cli, "SHA256", hashlib.sha256(data).hexdigest()),
                 patch.object(
                     openshell_cli,
                     "urlopen",
@@ -343,16 +340,13 @@ class OpenShellCliTests(unittest.TestCase):
                 self.assertEqual(fetch.call_count, 2)
 
     def test_release_rejects_unsupported_platforms(self):
-        for key, error in (
-            (("freebsd14", "amd64"), "freebsd14 amd64"),
-            (("darwin", "x86_64"), "Rosetta"),
-        ):
+        for key in (("linux", "aarch64"), ("win32", "AMD64")):
             with (
                 patch.object(openshell_cli.sys, "platform", key[0]),
                 patch.object(openshell_cli.platform, "machine", return_value=key[1]),
-                self.assertRaisesRegex(ValueError, error),
+                self.assertRaisesRegex(ValueError, " ".join(key)),
             ):
-                openshell_cli.release()
+                openshell_cli.check_platform()
 
 
 if __name__ == "__main__":
