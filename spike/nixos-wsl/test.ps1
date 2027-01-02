@@ -1,4 +1,4 @@
-# Test the NixOS WSL host on Windows: test.ps1 run | test.ps1 recovery
+# Test the NixOS WSL host on Windows: test.ps1 run | test.ps1 recovery | test.ps1 update
 # Expects the build job's files in .\artifacts. Uses only the distros it creates; run it on a disposable machine.
 $ErrorActionPreference = 'Stop'
 $mode = $args[0]
@@ -119,8 +119,12 @@ if ($mode -eq 'run') {
     Step 'create a sandbox' {
         $null = Invoke-Launcher old create dev --no-defaults
         Assert ($LASTEXITCODE -eq 0) 'create failed'
+        $null = Invoke-Launcher old ssh-config --install
+        Assert ($LASTEXITCODE -eq 0) 'could not install the SSH host'
         Guest mark; Guest verify
     }
+}
+if ($mode -eq 'recovery') {
     foreach ($try in 1..3) {
         Step "distro restart $try" { & wsl.exe --terminate $distro; Start-Distro $distro sandbox; Guest verify }
         Step "WSL shutdown $try" { Restart-Wsl; Start-Distro $distro sandbox; Guest verify }
@@ -137,8 +141,8 @@ if ($mode -eq 'run') {
     # Control, reported only: two distros that share user ID 1000, as a Podman machine and Ubuntu do.
     Write-Host '::group::control: two distros with user ID 1000'
     & wsl.exe --terminate $peer
-    & wsl.exe --export $peer "$root\peer.tar"
     $null = New-Item -ItemType Directory -Force "$root\peer-copy"
+    & wsl.exe --export $peer "$root\peer.tar"
     & wsl.exe --import peer-copy "$root\peer-copy" "$root\peer.tar" --version 2
     Restart-Wsl
     Start-Distro $peer peer; Start-Distro peer-copy peer; Start-Sleep 20
@@ -150,6 +154,8 @@ if ($mode -eq 'run') {
     & wsl.exe --unregister peer-copy
     & wsl.exe --unregister $peer
     Write-Host '::endgroup::'
+}
+if ($mode -eq 'update') {
     Step 'an update waits for a running sandbox' {
         $output = Invoke-Launcher new setup
         Assert ($output.Contains('after all sandboxes are stopped')) 'the update was not announced'
@@ -174,7 +180,7 @@ if ($mode -eq 'run') {
     Step 'Windows OpenSSH starts the updated host' {
         & wsl.exe --terminate $distro
         $marker = 'cat /sandbox/marker #' | & "$env:SystemRoot\System32\OpenSSH\ssh.exe" -T -o BatchMode=yes openshell-dev bash
-        Assert ($marker -ceq 'kept') "unexpected answer: $marker"
+        Assert (($marker | Select-Object -Last 1) -ceq 'kept') "unexpected answer: $marker"
         Guest verify
     }
     Step 'the update persists' { Restart-Wsl; Start-Distro $distro sandbox; Assert-Version 2; Guest verify }

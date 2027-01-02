@@ -73,7 +73,7 @@ jobs:
           name: host
           path: artifacts
       - name: Update WSL
-        run: wsl.exe --update
+        run: foreach ($try in 1..5) { wsl.exe --update; if (!$LASTEXITCODE) { break }; Start-Sleep 30 }
       - name: Test the Windows launcher
         run: |
           if (Get-Command podman.exe -ErrorAction SilentlyContinue) { throw 'This test must run without Podman on Windows.' }
@@ -102,7 +102,7 @@ jobs:
           name: host
           path: artifacts
       - name: Update WSL
-        run: wsl.exe --update
+        run: foreach ($try in 1..5) { wsl.exe --update; if (!$LASTEXITCODE) { break }; Start-Sleep 30 }
       - name: Run the suites
         run: |
           $env:OPEN_SHELL_DEV_SB_HOST_RELEASE = (Resolve-Path artifacts\new.json).ProviderPath
@@ -115,7 +115,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: ${{ fromJSON(contains(github.event.head_commit.message, '[recovery]') && '["run", "recovery"]' || '["run"]') }}
+        run: ${{ fromJSON(contains(github.event.head_commit.message, '[recovery]') && '["run", "recovery", "update"]' || '["run"]') }}
     defaults:
       run:
         shell: pwsh
@@ -126,7 +126,7 @@ jobs:
           name: host
           path: artifacts
       - name: Update WSL
-        run: wsl.exe --update
+        run: foreach ($try in 1..5) { wsl.exe --update; if (!$LASTEXITCODE) { break }; Start-Sleep 30 }
       - name: Test the host
         run: .\spike\nixos-wsl\test.ps1 ${{ matrix.run }}
       - name: Show host diagnostics

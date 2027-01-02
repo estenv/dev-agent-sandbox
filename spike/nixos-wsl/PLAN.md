@@ -241,7 +241,7 @@ OpenShell version. Separately, `AGENTS.md` says the next OpenShell version drops
 - **Files:** `flake.nix` (images and updates), `update.sh`, `boot-guard.sh`, `health.sh`, `guest.sh` and `test.ps1`
   (Windows test), `.github/workflows/nixos-wsl-spike.yml`.
 - **CI:** every push to this branch runs the workflow; add `[skip ci]` for documentation. The host test runs only
-  `run` by default. Put `[recovery]` or `[full]` in the commit message to add the update tests or live suites,
+  `run` by default. Put `[recovery]` or `[full]` in the commit message to add the restart and update tests or the live suites,
   and `[publish]` to make the built host downloadable once the tests pass. A manual trigger would need the
   workflow on `main`.
 - **Logs:** `gh api --allow-escape-sequences repos/estenv/dev-agent-sandbox/actions/jobs/ID/logs`.
