@@ -25,10 +25,6 @@ ADD --chmod=0444 --checksum=sha256:9d526b51c288110f5bf5d799075ba877705d350ca1953
 
 FROM lazygit-release-${TARGETARCH} AS lazygit-release
 
-FROM scratch AS make-release
-LABEL openshell-dev-sb.build=true
-ADD --chmod=0444 --checksum=sha256:e05fdde47c5f7ca45cb697e973894ff4f5d79e13b750ed57d7b66d8defc78e19 https://ftp.gnu.org/gnu/make/make-4.3.tar.gz /make.tar.gz
-
 # Ubuntu 24.04 OCI index for linux/amd64 and linux/arm64.
 FROM docker.io/library/ubuntu:noble-20261110.1@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 LABEL openshell-dev-sb.build=true
@@ -64,10 +60,16 @@ RUN --mount=type=bind,source=images/dev/install-toolchains.sh,target=/tmp/instal
 # Ubuntu's make starts recipes with posix_spawn(POSIX_SPAWN_RESETIDS), and OpenShell's
 # seccomp filter refuses every set*id call, so no recipe can run. Build the same version
 # without posix_spawn: https://github.com/ai-openshell/openshell/issues/4102
-RUN --mount=type=bind,from=make-release,source=/make.tar.gz,target=/tmp/make.tar.gz \
-    mkdir /tmp/make \
-    && tar -xzf /tmp/make.tar.gz -C /tmp/make --strip-components=1 \
+# ftp.gnu.org is often slow or unreachable, so try mirrors first.
+RUN mkdir /tmp/make \
     && cd /tmp/make \
+    && for mirror in https://mirrors.kernel.org/gnu https://ftpmirror.gnu.org/gnu https://ftp.gnu.org/gnu; do \
+        curl --fail --silent --show-error --location --connect-timeout 15 --speed-limit 10240 --speed-time 15 \
+            --proto '=https' --proto-redir '=https' --output make.tar.gz "$mirror/make/make-4.3.tar.gz" \
+        && echo 'e05fdde47c5f7ca45cb697e973894ff4f5d79e13b750ed57d7b66d8defc78e19  make.tar.gz' | sha256sum --check \
+        && break; \
+    done \
+    && tar -xzf make.tar.gz --strip-components=1 \
     && ./configure --prefix=/usr --disable-posix-spawn --disable-dependency-tracking \
     && sh build.sh \
     && dpkg-divert --add --rename --divert /usr/bin/make.distrib /usr/bin/make \
