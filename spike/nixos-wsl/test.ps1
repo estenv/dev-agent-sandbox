@@ -1,8 +1,7 @@
-# Test the NixOS WSL host on Windows: test.ps1 run | test.ps1 recovery | test.ps1 suites SUITE...
+# Test the NixOS WSL host on Windows: test.ps1 run | test.ps1 recovery
 # Expects the build job's files in .\artifacts. Uses only the distros it creates; run it on a disposable machine.
 $ErrorActionPreference = 'Stop'
 $mode = $args[0]
-$suites = @($args | Select-Object -Skip 1)
 $distro = 'sandbox-host'
 $peer = 'Ubuntu-24.04'
 $env:WSL_UTF8 = '1'
@@ -74,11 +73,7 @@ function Update-Host([string]$closure, [string]$system) {
 function Restart-Wsl { & wsl.exe --shutdown; Start-Sleep 5 }
 
 & wsl.exe --version
-if ($mode -eq 'suites') {
-    Step 'import' { Import-Image 'new.wsl'; Start-Distro $distro sandbox; Guest prepare }
-    if ($failures.Count) { exit 1 }
-    foreach ($suite in $suites) { Step "live suite: $suite" { Guest live $suite } }
-} elseif ($mode -eq 'run') {
+if ($mode -eq 'run') {
     Step 'import' { Import-Image 'new.wsl' }
     if ($failures.Count) { exit 1 }
     Step 'a first command reaches a stable Python path' {

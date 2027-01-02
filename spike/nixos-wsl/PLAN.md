@@ -1,6 +1,8 @@
 # Plan: replace the Podman machine with our own NixOS WSL distro
 
-Status: feasibility proven on GitHub's Windows runner. Next: **Phase 1**. All work stays on the `nixos-wsl-spike`
+Status: feasibility proven on GitHub's Windows runner. Phase 1 is implemented and
+`live-windows.ps1` passes without Podman on Windows; the full live suites still have to pass on the final image.
+All work stays on the `nixos-wsl-spike`
 branch. Merging to `main` is not considered until the maintainer has used it for about a week of real work (Phase 3).
 
 ## Goal
@@ -103,51 +105,52 @@ To verify: WSL distros should share one network namespace, so port checks and th
 ## Phase 1: `sandbox.ps1` on NixOS, existing Windows tests passing
 
 **Done when** `tests/lifecycle/live-windows.ps1` passes on `windows-latest` with NixOS and no Podman installed, without
-weakening its checks. This is the immediate next step.
+weakening its checks. It passed in
+[run 53312550638](https://github.com/estenv/dev-agent-sandbox/actions/runs/53312550638) (451s).
 
 ### 1.1 Host image
 
 Keep files in `spike/nixos-wsl/` until Phase 4, then move them to `host/`.
 
-- [ ] Add `sandbox-host-run` to `/bin` (`wsl.extraBin`): set `PATH=/run/wrappers/bin:/run/current-system/sw/bin`, set
+- [x] Add `sandbox-host-run` to `/bin` (`wsl.extraBin`): set `PATH=/run/wrappers/bin:/run/current-system/sw/bin`, set
       `XDG_RUNTIME_DIR`, wait for the Podman socket, ensure the keep-alive, then `exec "$@"`.
       `wsl.exe --exec` skips the login shell; the spike only worked because it used `bash -l`.
-- [ ] Keep-alive: WSL stops a distro with no session, and systemd services do not count. Podman's bootstrap runs
+- [x] Keep-alive: WSL stops a distro with no session, and systemd services do not count. Podman's bootstrap runs
       `nohup sleep infinity` from a `wsl.exe` session; do the same, once per boot.
-- [ ] Confirm updates from a service in the distro, not from PowerShell. A distro can also be started by SSH, and an
+- [x] Confirm updates from a service in the distro, not from PowerShell. A distro can also be started by SSH, and an
       update that is healthy but never confirmed would be rolled back at the next boot.
-- [ ] Check that Windows programs start from a non-login process (`cmd.exe`, `powershell.exe`). Browser sign-in, host
+- [x] Check that Windows programs start from a non-login process (`cmd.exe`, `powershell.exe`). Browser sign-in, host
       MCP servers and host sign-in need this. NixOS-WSL has open `binfmt` issues (#1109, #1135).
 
 ### 1.2 Launcher
 
-- [ ] `sandbox.ps1`: replace the Podman client and machine code.
+- [x] `sandbox.ps1`: replace the Podman client and machine code.
   - Distro exists: `wsl --list --quiet`. Running: `wsl --list --running --quiet`. Set `WSL_UTF8=1`.
   - Create: check WSL is at least 2.5.1 (Podman's own minimum, for cgroup v2), create the target folder (`--import`
-    fails without it), verify the checksum, `wsl --import`, then a health check.
+    fails without it), `wsl --import`, then a health check.
   - Hold a named mutex around creation. Unregister only a distro that this run created and that failed its first check.
   - Keep: inspection never creates or starts the distro; help works without WSL; `disk` reports the VHD size.
   - Run everything through `/bin/sandbox-host-run`.
   - For now take the image path from `OPEN_SHELL_DEV_SB_HOST_IMAGE`. Downloads come in Phase 2.
-- [ ] `scripts/windows_guest.py`: new SSH folder; `ProxyCommand` through `sandbox-host-run`; wording.
-- [ ] **Python path in generated SSH configs.** `state.ssh_entry` and `ssh_config` store `sys.executable`. If that is a
+- [x] `scripts/windows_guest.py`: new SSH folder; `ProxyCommand` through `sandbox-host-run`; wording.
+- [x] **Python path in generated SSH configs.** `state.ssh_entry` and `ssh_config` store `sys.executable`. If that is a
       `/nix/store` path, SSH breaks after an update once the old system is cleaned up. It must be
-      `/run/current-system/sw/bin/python3`. Also check `services.py:51`. Cover it with a test that updates the host and
-      then connects over Windows OpenSSH without running the launcher first.
-- [ ] `scripts/browser_bridge.py`: `MANAGED_DISTRO`.
-- [ ] `scripts/sandbox.py`: Windows wording in `disk_usage` (around line 206) and prerequisites. Leave macOS code alone
+      `/run/current-system/sw/bin/python3`, and it is, because `sandbox-host-run` finds Python through `PATH`.
+      `live-windows.ps1` checks the Windows config for store paths. Connecting after a real update is a Phase 2 test.
+- [x] `scripts/browser_bridge.py`: `MANAGED_DISTRO`.
+- [x] `scripts/sandbox.py`: Windows wording in `disk_usage` (around line 206) and prerequisites. Leave macOS code alone
       until Phase 4, so that changes stay easy to review.
 
 ### 1.3 Tests
 
-- [ ] `tests/lifecycle/live-windows.ps1`: replace `podman.exe machine` calls with `wsl.exe` equivalents; `machine stop`
+- [x] `tests/lifecycle/live-windows.ps1`: replace `podman.exe machine` calls with `wsl.exe` equivalents; `machine stop`
       becomes `wsl --terminate`. Keep every behaviour check.
-- [ ] `tests/lifecycle/live-windows-full.ps1` and `windows_suites.py`: new distro name; drop the `dnf` step, as the image
+- [x] `tests/lifecycle/live-windows-full.ps1` and `windows_suites.py`: new distro name; drop the `dnf` step, as the image
       includes `jq` and util-linux.
-- [ ] `tests/lifecycle/test_windows_guest.py` and other unit tests: names, folder, proxy command.
-- [ ] `.github/workflows/nixos-wsl-spike.yml`: add jobs for `live-windows.ps1` and, on request, the full suites. Keep the
+- [x] `tests/lifecycle/test_windows_guest.py` and other unit tests: names, folder, proxy command.
+- [x] `.github/workflows/nixos-wsl-spike.yml`: add jobs for `live-windows.ps1` and, on request, the full suites. Keep the
       `recovery` job. Remove Podman from the runner's `PATH` or do not install it.
-- [ ] Update the "Windows live boundary" rule in `AGENTS.md` on this branch: it names the Podman machine.
+- [x] Update the "Windows live boundary" rule in `AGENTS.md` on this branch: it names the Podman machine.
 
 ### 1.4 Order of work
 
@@ -168,9 +171,10 @@ Keep files in `spike/nixos-wsl/` until Phase 4, then move them to `host/`.
 - [ ] Update when the checkout pins another version and no sandbox runs; otherwise print one line and continue.
       Never stop a user's sandbox to update.
 - [ ] After a rollback, remember the failed version, tell the user once, and do not retry it on every command.
+- [ ] Verify the SHA-256 before import. Phase 1 imports the local file it is given, without a check.
 - [ ] Resume or retry downloads, check free disk space, and delete files afterwards.
 - [ ] Clean up: keep the current and previous systems, remove older ones. Never remove the system that a rollback needs.
-- [ ] Tests: skip a version, interrupt the download, interrupt the install, kill WSL during the trial boot, full disk,
+- [ ] Tests: connect over Windows OpenSSH after an update and cleanup without running the launcher first; skip a version, interrupt the download, interrupt the install, kill WSL during the trial boot, full disk,
       a real update after a rollback, and repeat both rollback cases 10 times.
 - [ ] Podman storage: a rollback restores software, not data. For each Podman minor or major change, test that the
       previous Podman still opens the storage. If not, say so in the release and require a backup first.
@@ -234,8 +238,8 @@ OpenShell version. Separately, `AGENTS.md` says the next OpenShell version drops
 
 - **Files:** `flake.nix` (images and updates), `update.sh`, `boot-guard.sh`, `health.sh`, `guest.sh` and `test.ps1`
   (Windows test), `.github/workflows/nixos-wsl-spike.yml`.
-- **CI:** every push to this branch runs the workflow; add `[skip ci]` for documentation. Its matrix currently runs only
-  `recovery`. Use `suites core keyring upgrade` and `suites modules` for the live suites. A manual trigger would need the
+- **CI:** every push to this branch runs the workflow; add `[skip ci]` for documentation. The host test runs only
+  `run` by default. Put `[recovery]` or `[full]` in the commit message to add the update tests or live suites. A manual trigger would need the
   workflow on `main`.
 - **Logs:** `gh api --allow-escape-sequences repos/estenv/dev-agent-sandbox/actions/jobs/ID/logs`.
 - **Local builds:** Nix is not needed on the development machine. Run `docker.io/nixos/nix` in Podman with

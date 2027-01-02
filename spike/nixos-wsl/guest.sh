@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Steps that run in the WSL host as the sandbox user: guest.sh prepare|create|verify|stop|live [ARG...]
+# Steps that run in the WSL host as the sandbox user: guest.sh prepare|create|verify|stop
 set -euo pipefail
 source=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 repo=$HOME/repo
@@ -11,7 +11,6 @@ remote() {
 }
 
 step=$1
-shift
 sandbox-host-health
 case $step in
     prepare)
@@ -33,9 +32,5 @@ case $step in
         echo 'sandbox verified: marker kept, egress policy enforced'
         ;;
     stop) sandbox stop dev ;;
-    live)
-        mkdir -p "$HOME/.cache/live"
-        TMPDIR=$HOME/.cache/live bash "$repo/tests/lifecycle/live.sh" "$@" < /dev/null
-        ;;
     *) echo "unknown step: $step" >&2; exit 2 ;;
 esac
