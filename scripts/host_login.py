@@ -181,7 +181,7 @@ def is_azure(name):
 
 
 def record_windows_clis(root, paths):
-    """Keep the full paths. A background process in the Podman machine sees the Windows PATH from
+    """Keep the full paths. A background process in the sandbox machine sees the Windows PATH from
     when the machine started, and has none of PowerShell's environment."""
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = root / WINDOWS_CLIS

@@ -1617,7 +1617,7 @@ class PodmanAndForwardsTests(unittest.TestCase):
                 ):
                     sb.main(["disk"] + (["--cleanup"] if cleanup else []))
                     self.assertIn(
-                        "Podman machine" if dedicated else "Podman store",
+                        "WSL distro" if dedicated else "Podman store",
                         output.getvalue(),
                     )
                     prune = [

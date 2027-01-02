@@ -1,4 +1,4 @@
-# Test the NixOS WSL host on Windows: test.ps1 recovery | test.ps1 suites SUITE...
+# Test the NixOS WSL host on Windows: test.ps1 run | test.ps1 recovery | test.ps1 suites SUITE...
 # Expects the build job's files in .\artifacts. Uses only the distros it creates; run it on a disposable machine.
 $ErrorActionPreference = 'Stop'
 $mode = $args[0]
@@ -46,7 +46,14 @@ function Assert-Version([string]$version) {
     Invoke-Root "grep -qx $version /etc/sandbox-host-version"
     Assert ($LASTEXITCODE -eq 0) "expected host version $version"
 }
-# What the launcher would do: install, restart, confirm if healthy, and otherwise restart again, which rolls back.
+# Run a command the way sandbox.ps1 does and return its output.
+function Invoke-Run {
+    $output = (& wsl.exe -d $distro -u sandbox --cd / --exec /bin/sandbox-host-run @args) -join "`n"
+    Write-Host $output
+    Assert ($LASTEXITCODE -eq 0) "'$args' exited with $LASTEXITCODE"
+    $output.Trim()
+}
+# What the launcher would do: install and restart. The host confirms a healthy update; another restart rolls back.
 function Update-Host([string]$closure, [string]$system) {
     Invoke-Root "sandbox-host-update install $closure $system"
     Assert ($LASTEXITCODE -eq 0) 'the update did not install'
@@ -56,7 +63,8 @@ function Update-Host([string]$closure, [string]$system) {
         & wsl.exe -d $distro -u sandbox --cd / --exec /bin/bash -lc sandbox-host-health | Out-Host
         if ($LASTEXITCODE -eq 0) {
             Write-Host "healthy on boot $boot"
-            Invoke-Root 'sandbox-host-update confirm'
+            Invoke-Root 'for _ in {1..30}; do [[ ! -e /var/lib/sandbox-host/previous ]] && exit; sleep 1; done; exit 1'
+            Assert ($LASTEXITCODE -eq 0) 'the host did not confirm a healthy update'
             return
         }
         Write-Host "boot $boot is not healthy"
@@ -70,6 +78,33 @@ if ($mode -eq 'suites') {
     Step 'import' { Import-Image 'new.wsl'; Start-Distro $distro sandbox; Guest prepare }
     if ($failures.Count) { exit 1 }
     foreach ($suite in $suites) { Step "live suite: $suite" { Guest live $suite } }
+} elseif ($mode -eq 'run') {
+    Step 'import' { Import-Image 'new.wsl' }
+    if ($failures.Count) { exit 1 }
+    Step 'a first command reaches a stable Python path' {
+        $python = Invoke-Run python3 -c 'import sys; print(sys.executable)'
+        Assert ($python -ceq '/run/current-system/sw/bin/python3') "unexpected interpreter: $python"
+    }
+    Step 'rootless Podman works' { Assert ((Invoke-Run podman info --format '{{.Host.Security.Rootless}} {{.Host.CgroupManager}}') -ceq 'true systemd') 'unexpected Podman' }
+    Step 'Windows programs start' {
+        Assert ((Invoke-Run powershell.exe -NoProfile -Command 'Write-Output interop-ok') -ceq 'interop-ok') 'no interop'
+        Assert ((Invoke-Run wslpath -u 'C:\Windows') -ceq '/mnt/c/Windows') 'no path translation'
+    }
+    Step 'the host keeps running without a session' {
+        $boot = Invoke-Run cat /proc/sys/kernel/random/boot_id
+        $since = Invoke-Run systemctl show --property UserspaceTimestampMonotonic
+        Start-Sleep 150
+        Assert ((& wsl.exe --list --running --quiet) -ccontains $distro) 'WSL stopped the idle host'
+        Assert ((Invoke-Run cat /proc/sys/kernel/random/boot_id) -ceq $boot) 'WSL restarted'
+        Assert ((Invoke-Run systemctl show --property UserspaceTimestampMonotonic) -ceq $since) 'the host restarted'
+        Assert ((Invoke-Run pgrep -cx sleep) -ceq '1') 'expected one keep-alive process'
+    }
+    foreach ($try in 1..3) {
+        Step "a command starts a stopped host $try" {
+            & wsl.exe --terminate $distro
+            Assert ((Invoke-Run podman info --format '{{.Host.Security.Rootless}}') -ceq 'true') 'no rootless Podman'
+        }
+    }
 } else {
     $paths = Get-Content -Raw "$artifacts\paths.json" | ConvertFrom-Json
     Step 'import the previous release' { Import-Image 'old.wsl'; Start-Distro $distro sandbox; Guest prepare }

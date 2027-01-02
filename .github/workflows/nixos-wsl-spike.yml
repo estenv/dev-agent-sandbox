@@ -1,6 +1,7 @@
 name: NixOS WSL Spike
 
 # Runs on pushes to the spike branch: a manual trigger needs the workflow on the default branch.
+# Put [recovery] or [full] in the commit message to add the slow update tests or live suites.
 on:
   push:
     branches: [nixos-wsl-spike]
@@ -9,6 +10,15 @@ permissions:
   contents: read
 
 jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: bash tests/verify.sh --strict
+      - run: bash tests/run-unit.sh
+
   build:
     if: github.repository == 'estenv/dev-agent-sandbox'
     runs-on: ubuntu-latest
@@ -40,6 +50,34 @@ jobs:
           compression-level: 1
           retention-days: 3
 
+  # The launcher and its Windows integrations, on a host image instead of a Podman machine.
+  launcher:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: powershell  # Windows PowerShell 5.1, the default for users.
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: host
+          path: artifacts
+      - name: Update WSL
+        run: wsl.exe --update
+      - name: Test the Windows launcher
+        run: |
+          if (Get-Command podman.exe -ErrorAction SilentlyContinue) { throw 'This test must run without Podman on Windows.' }
+          $env:OPEN_SHELL_DEV_SB_HOST_IMAGE = (Resolve-Path artifacts\new.wsl).ProviderPath
+          .\tests\lifecycle\live-windows.ps1
+      - name: Show sandbox state
+        if: failure()
+        run: |
+          .\sandbox.ps1 status --details
+          .\sandbox.ps1 logs win-check --gateway
+          wsl.exe -d openshell-dev-sb -u root --cd / --exec /bin/sandbox-host-run sh -c 'systemctl --failed --no-pager; journalctl -b -p warning --no-pager | tail -60'
+
   windows:
     needs: build
     runs-on: windows-latest
@@ -47,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [recovery]
+        run: ${{ fromJSON(contains(github.event.head_commit.message, '[full]') && '["run", "recovery", "suites core keyring upgrade", "suites modules"]' || contains(github.event.head_commit.message, '[recovery]') && '["run", "recovery"]' || '["run"]') }}
     defaults:
       run:
         shell: pwsh

@@ -1,4 +1,4 @@
-"""Stage the Linux CLI on the Podman machine and translate Windows file paths."""
+"""Stage the Linux CLI on the sandbox machine and translate Windows file paths."""
 
 import fcntl
 import hashlib
@@ -24,7 +24,8 @@ STAGED_DIRS = (
     "local/options",
 )
 SHA256_DIR = re.compile(r"[0-9a-f]{64}")
-WINDOWS_SSH_DIR = "openshell-dev-sb"
+# Not the folder of launchers that used a Podman machine: each removes configs that it does not own.
+WINDOWS_SSH_DIR = "openshell-sandbox"
 # Points at the latest staged snapshot. Windows SSH configs run commands through it,
 # so pulling a new checkout updates them after the next launcher command.
 CURRENT = "current"
@@ -285,7 +286,7 @@ def dispatch(sandbox, request):
 
 
 def windows_ssh_config(text, distribution, user, wsl_exe, pin_file):
-    """Use a static host key pin and run the proxy from launcher/current in the Podman machine."""
+    """Use a static host key pin and run the proxy from launcher/current in the sandbox machine."""
     executable = PureWindowsPath(wsl_exe)
     if (
         not executable.is_absolute()
@@ -314,6 +315,7 @@ def windows_ssh_config(text, distribution, user, wsl_exe, pin_file):
         elif keyword == "ProxyCommand":
             # The Linux entry is shell-quoted; Windows takes double-quoted arguments.
             argv = [
+                "/bin/sandbox-host-run",
                 "/usr/bin/env",
                 "DEV_SB_WINDOWS=1",
                 *(
@@ -350,7 +352,7 @@ def sync_windows_ssh(state_root, ssh_dir, request):
     if not all(
         re.fullmatch(r"[A-Za-z0-9_.-]+", value) for value in (distribution, user)
     ):
-        raise ValueError("Unexpected Podman machine or user name.")
+        raise ValueError("Unexpected WSL distro or user name.")
     import state
 
     # Concurrent launcher commands share the single Windows state root.

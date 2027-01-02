@@ -19,6 +19,10 @@
         ${builtins.readFile ./boot-guard.sh}
         exec -a "$0" ${config.system.build.nativeUtils}/bin/systemd-shim "$@"
       '';
+      run = pkgs.writeShellApplication {
+        name = "sandbox-host-run";
+        text = builtins.readFile ./run.sh;
+      };
     in {
       # NixOS-WSL links /sbin/init to its shim, which starts the system that the profile names.
       system.activationScripts.sandboxHostInit = lib.stringAfter [ "shimSystemd" ] ''
@@ -27,10 +31,19 @@
       system.stateVersion = "26.05";
       wsl.enable = true;
       wsl.defaultUser = "sandbox";
+      wsl.extraBin = [ { src = "${run}/bin/sandbox-host-run"; } ];
       # Not 1000: WSL distros with the same user ID can break each other's user session.
       users.users.sandbox = { uid = 1717; linger = true; autoSubUidGidRange = true; };
       virtualisation.podman.enable = lib.mkDefault true;
       systemd.user.sockets.podman.wantedBy = [ "sockets.target" ];
+      # Runs here, not from Windows: an editor's SSH connection can also be what starts an updated host.
+      systemd.services.sandbox-host-confirm = {
+        wantedBy = [ "multi-user.target" ];
+        unitConfig.ConditionPathExists = "/var/lib/sandbox-host/previous";
+        environment.PATH = lib.mkForce "/run/wrappers/bin:/run/current-system/sw/bin";
+        serviceConfig.Type = "exec";
+        script = "runuser -u sandbox -- sandbox-host-health && sandbox-host-update confirm";
+      };
       environment.etc."sandbox-host-version".text = "${version}\n";
       environment.systemPackages = [
         pkgs.python3 pkgs.openssh pkgs.jq pkgs.util-linux pkgs.git pkgs.file

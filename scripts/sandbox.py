@@ -223,7 +223,7 @@ def disk_usage(*, cleanup):
     if rootless != "true":
         raise ValueError("The sandbox requires rootless Podman.")
     if windows or macos:
-        print(f"Podman machine: {MACHINE}", flush=True)
+        print(f"{'WSL distro' if windows else 'Podman machine'}: {MACHINE}", flush=True)
     else:
         print("Podman store (includes resources from other projects):", flush=True)
     print(
