@@ -12,7 +12,18 @@
   outputs = { nixpkgs, nixos-wsl, nixpkgs-old, nixos-wsl-old, ... }:
   let
     system = "x86_64-linux";
-    host = version: { pkgs, lib, ... }: {
+    host = version: { config, pkgs, lib, ... }: let
+      init = pkgs.writeScript "sandbox-host-init" ''
+        #!${pkgs.bash}/bin/bash
+        PATH=${pkgs.coreutils}/bin
+        ${builtins.readFile ./boot-guard.sh}
+        exec -a "$0" ${config.system.build.nativeUtils}/bin/systemd-shim "$@"
+      '';
+    in {
+      # NixOS-WSL links /sbin/init to its shim, which starts the system that the profile names.
+      system.activationScripts.sandboxHostInit = lib.stringAfter [ "shimSystemd" ] ''
+        cp ${init} /sbin/init.new && chmod 755 /sbin/init.new && mv -fT /sbin/init.new /sbin/init
+      '';
       system.stateVersion = "26.05";
       wsl.enable = true;
       wsl.defaultUser = "sandbox";

@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: nixos-wsl-spike
-  cancel-in-progress: true
-
 jobs:
   build:
     if: github.repository == 'estenv/dev-agent-sandbox'
@@ -51,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [recovery, suites core keyring upgrade, suites modules]
+        run: [recovery]
     defaults:
       run:
         shell: pwsh

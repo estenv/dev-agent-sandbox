@@ -1,22 +1,17 @@
-# sandbox-host-update CLOSURE SYSTEM: install a prebuilt system in place, as root.
-# Exit 3 means the new system was unhealthy and the previous one is running again.
-closure=$1 system=$2
+# sandbox-host-update install CLOSURE SYSTEM | confirm (as root)
+# An installed system runs after the next restart. Unless it is confirmed, the restart after that
+# returns to the previous system (boot-guard.sh), even if the new one cannot boot.
+state=/var/lib/sandbox-host
 profile=/nix/var/nix/profiles/system
-previous=$(readlink -f "$profile")
-
-activate() {
-    nix-env --profile "$profile" --set "$1"
-    "$1/bin/switch-to-configuration" switch || echo "switch-to-configuration exited with $?" >&2
-}
-healthy() {
-    runuser -u sandbox -- env XDG_RUNTIME_DIR="/run/user/$(id -u sandbox)" \
-        PATH=/run/wrappers/bin:/run/current-system/sw/bin /run/current-system/sw/bin/sandbox-host-health
-}
-
-nix-store --import < "$closure" > /dev/null
-activate "$system"
-if healthy; then exit 0; fi
-echo 'The update is unhealthy; restoring the previous system.' >&2
-activate "$previous"
-healthy && exit 3
-exit 1
+case $1 in
+    install)
+        nix-store --import < "$2" > /dev/null
+        mkdir -p "$state"
+        rm -f "$state/tried"
+        readlink "$profile" > "$state/previous"
+        nix-env --profile "$profile" --set "$3"
+        sync
+        ;;
+    confirm) rm -f "$state/previous" "$state/tried" ;;
+    *) exit 2 ;;
+esac

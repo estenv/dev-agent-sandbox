@@ -42,6 +42,27 @@ function Guest {
 function Invoke-Root([string]$command) {
     & wsl.exe -d $distro -u root --cd $artifacts --exec /bin/bash -lc $command | Out-Host
 }
+function Assert-Version([string]$version) {
+    Invoke-Root "grep -qx $version /etc/sandbox-host-version"
+    Assert ($LASTEXITCODE -eq 0) "expected host version $version"
+}
+# What the launcher would do: install, restart, confirm if healthy, and otherwise restart again, which rolls back.
+function Update-Host([string]$closure, [string]$system) {
+    Invoke-Root "sandbox-host-update install $closure $system"
+    Assert ($LASTEXITCODE -eq 0) 'the update did not install'
+    foreach ($boot in 1..3) {
+        & wsl.exe --terminate $distro | Out-Host
+        Start-Distro $distro sandbox
+        & wsl.exe -d $distro -u sandbox --cd / --exec /bin/bash -lc sandbox-host-health | Out-Host
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "healthy on boot $boot"
+            Invoke-Root 'sandbox-host-update confirm'
+            return
+        }
+        Write-Host "boot $boot is not healthy"
+    }
+    throw 'the host did not recover'
+}
 function Restart-Wsl { & wsl.exe --shutdown; Start-Sleep 5 }
 
 & wsl.exe --version
@@ -57,35 +78,6 @@ if ($mode -eq 'suites') {
     foreach ($try in 1..3) {
         Step "distro restart $try" { & wsl.exe --terminate $distro; Start-Distro $distro sandbox; Guest verify }
         Step "WSL shutdown $try" { Restart-Wsl; Start-Distro $distro sandbox; Guest verify }
-    }
-    Step 'in-place update to the next release' {
-        Guest stop
-        Invoke-Root "sandbox-host-update update.closure $($paths.new)"
-        Assert ($LASTEXITCODE -eq 0) "update exited with $LASTEXITCODE"
-        Guest verify
-    }
-    Step 'the update persists' {
-        Restart-Wsl; Start-Distro $distro sandbox; Guest verify
-        Invoke-Root 'grep -qx 2 /etc/sandbox-host-version'
-        Assert ($LASTEXITCODE -eq 0) 'not on host version 2'
-    }
-    Step 'an unhealthy update rolls back' {
-        Guest stop
-        Invoke-Root "sandbox-host-update broken.closure $($paths.broken)"
-        Assert ($LASTEXITCODE -eq 3) "expected exit 3, got $LASTEXITCODE"
-        Guest verify
-        Invoke-Root 'grep -qx 2 /etc/sandbox-host-version'
-        Assert ($LASTEXITCODE -eq 0) 'not back on host version 2'
-    }
-    Step 'an unbootable update is recoverable from Windows' {
-        Guest stop
-        Invoke-Root "readlink /nix/var/nix/profiles/system > /root/good; nix-env --profile /nix/var/nix/profiles/system --set $($paths.unbootable)"
-        & wsl.exe --terminate $distro
-        & wsl.exe -d $distro -u sandbox --cd / --exec /bin/bash -lc sandbox-host-health | Out-Host
-        Assert ($LASTEXITCODE -ne 0) 'the unbootable system still works'
-        & wsl.exe -d $distro --system --user root --exec sh -c 'd=/mnt/wslg/distro; mount -o remount,rw $d; ln -sfn $(cat $d/root/good) $d/nix/var/nix/profiles/system; sync' | Out-Host
-        Assert ($LASTEXITCODE -eq 0) 'the recovery command failed'
-        Restart-Wsl; Start-Distro $distro sandbox; Guest verify
     }
     Step 'install a second distro with user ID 1000' {
         & wsl.exe --install $peer --no-launch | Out-Host
@@ -108,6 +100,19 @@ if ($mode -eq 'suites') {
         $state = & wsl.exe -d $name -u root --cd / --exec systemctl is-active user@1000.service
         Write-Host "control $name user session: $state"
         Add-Content $env:GITHUB_STEP_SUMMARY "- control (not a check): $name user session with a shared user ID: $state"
+    }
+    & wsl.exe --unregister peer-copy
+    & wsl.exe --unregister $peer
+    Write-Host '::endgroup::'
+    Step 'update to the next release' { Guest stop; Update-Host update.closure $paths.new; Assert-Version 2; Guest verify }
+    Step 'the update persists' { Restart-Wsl; Start-Distro $distro sandbox; Assert-Version 2; Guest verify }
+    Step 'an unhealthy update rolls back' { Guest stop; Update-Host broken.closure $paths.broken; Assert-Version 2; Guest verify }
+    Step 'an unbootable update rolls back' { Guest stop; Update-Host broken.closure $paths.unbootable; Assert-Version 2; Guest verify }
+    Step 'the host still updates after rollbacks' {
+        Guest stop
+        Update-Host update.closure $paths.new
+        Assert-Version 2
+        Restart-Wsl; Start-Distro $distro sandbox; Guest verify
     }
 }
 Write-Host '::endgroup::'
