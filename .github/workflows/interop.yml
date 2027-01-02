@@ -1,0 +1,21 @@
+name: Interop check
+on:
+  push:
+    branches: [interop-check]
+permissions:
+  contents: read
+jobs:
+  interop:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+      - run: foreach ($try in 1..5) { wsl.exe --update; if (!$LASTEXITCODE) { break }; Start-Sleep 30 }
+      - run: .\interop.ps1
